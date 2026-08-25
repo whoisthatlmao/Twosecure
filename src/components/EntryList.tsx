@@ -20,6 +20,7 @@ interface EntryListProps {
   onToggleFavorite: (entry: VaultEntry) => void;
   onOpenGroupManager?: () => void;
   onEntriesChanged?: () => void;
+  disableGrouping?: boolean;
 }
 
 // ──────────── FieldBox (standalone, no hooks issues) ────────────
@@ -132,7 +133,7 @@ const GhostCard = ({ entry, x, y, group }: { entry: VaultEntry; x: number; y: nu
 };
 
 export const EntryList: React.FC<EntryListProps> = ({
-  entries, groups = [], onEdit, onDelete, onToggleFavorite, onOpenGroupManager, onEntriesChanged
+  entries, groups = [], onEdit, onDelete, onToggleFavorite, onOpenGroupManager, onEntriesChanged, disableGrouping = false
 }) => {
   const { showToast } = useToast();
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -352,8 +353,8 @@ export const EntryList: React.FC<EntryListProps> = ({
         }}
       >
         {/* Header */}
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flex: 1, minWidth: 0 }}>
             <div style={{
               width: '44px', height: '44px', borderRadius: '14px',
               background: `linear-gradient(135deg, ${accentColor} 0%, ${accentColorEnd} 100%)`,
@@ -366,8 +367,8 @@ export const EntryList: React.FC<EntryListProps> = ({
                 : <Icon size={20} color="#ffffff" />
               }
             </div>
-            <div style={{ overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>
-              <h3 style={{ fontSize: 'calc(16.5px * var(--zoom-font-comp, 1))', fontWeight: 700, color: '#ffffff', letterSpacing: '-0.2px', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0 }}>
+              <h3 style={{ fontSize: 'calc(16.5px * var(--zoom-font-comp, 1))', fontWeight: 700, color: '#ffffff', letterSpacing: '-0.2px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', margin: 0 }}>
                 {entry.title}
               </h3>
               {entry.url && (
@@ -375,18 +376,18 @@ export const EntryList: React.FC<EntryListProps> = ({
                   href={entry.url.startsWith('http') ? entry.url : `https://${entry.url}`}
                   target="_blank" rel="noreferrer"
                   onMouseDown={(e) => e.stopPropagation()} // prevent drag on link click
-                  style={{ fontSize: 'calc(12px * var(--zoom-font-comp, 1))', color: 'rgba(203, 213, 225, 0.5)', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '4px', marginTop: '2px', transition: 'color 0.2s' }}
+                  style={{ fontSize: 'calc(12px * var(--zoom-font-comp, 1))', color: 'rgba(203, 213, 225, 0.5)', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '4px', marginTop: '2px', transition: 'color 0.2s', overflow: 'hidden' }}
                   onMouseEnter={(e) => { e.currentTarget.style.color = accentColor; }}
                   onMouseLeave={(e) => { e.currentTarget.style.color = 'rgba(203, 213, 225, 0.5)'; }}
                 >
-                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{entry.url.replace(/^https?:\/\//, '')}</span>
-                  <ExternalLink size={11} />
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{entry.url.replace(/^https?:\/\//, '')}</span>
+                  <ExternalLink size={11} style={{ flexShrink: 0 }} />
                 </a>
               )}
             </div>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}
             onMouseDown={(e) => e.stopPropagation()}>
             <button
               onClick={() => onToggleFavorite(entry)}
@@ -435,10 +436,21 @@ export const EntryList: React.FC<EntryListProps> = ({
 
         {entry.totp_secret && <TotpCard secret={entry.totp_secret} />}
 
+        {entry.backup_codes && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '4px' }}>
+            <span style={{ fontSize: '11.5px', fontWeight: 600, color: 'rgba(255,255,255,0.7)', padding: '4px 10px', borderRadius: '12px', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)' }}>
+              Codes de secours ✅
+            </span>
+          </div>
+        )}
+
         {entry.notes && (
-          <p style={{ fontSize: 'calc(12.5px * var(--zoom-font-comp, 1))', color: 'rgba(203, 213, 225, 0.6)', background: 'rgba(10, 8, 18, 0.4)', padding: '12px 14px', borderRadius: '14px', border: '1px solid rgba(139, 92, 246, 0.1)', whiteSpace: 'pre-wrap', lineHeight: 1.5 }}>
-            {entry.notes}
-          </p>
+          <div style={{ marginTop: entry.backup_codes ? '4px' : '0' }}>
+            <span style={{ fontSize: '11px', fontWeight: 600, color: 'rgba(203, 213, 225, 0.7)', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '6px', display: 'block' }}>Notes chiffrées</span>
+            <p style={{ fontSize: 'calc(12.5px * var(--zoom-font-comp, 1))', color: 'rgba(203, 213, 225, 0.6)', background: 'rgba(10, 8, 18, 0.4)', padding: '12px 14px', borderRadius: '14px', border: '1px solid rgba(139, 92, 246, 0.1)', whiteSpace: 'pre-wrap', lineHeight: 1.5 }}>
+              {entry.notes}
+            </p>
+          </div>
         )}
       </div>
     );
@@ -551,75 +563,85 @@ export const EntryList: React.FC<EntryListProps> = ({
           </div>
         )}
 
-        {/* Zoomable Content Area (Only scales key card boxes and group lists) */}
+        {/* Zoomable Content Area */}
         <div style={{
           display: 'flex',
           flexDirection: 'column',
           gap: '32px',
           zoom: 'var(--content-zoom, 1)' as any,
         }}>
-          {/* Groups */}
-          {groups.map((group) => {
-            const groupEntries = grouped[group.id] || [];
-            const isCollapsed = collapsedGroups[group.id];
+          {disableGrouping ? (
+            /* ── FLAT GRID (No group headers) ── */
+            <div style={gridStyle}>
+              {entries.map(renderEntryCard)}
+            </div>
+          ) : (
+            /* ── GROUPED VIEW ── */
+            <>
+              {/* Groups */}
+              {groups.map((group) => {
+                const groupEntries = grouped[group.id] || [];
+                const isCollapsed = collapsedGroups[group.id];
 
-            return (
-              <div key={group.id} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', paddingBottom: '8px', borderBottom: `2px solid ${group.color}40` }}>
-                  <div
-                    style={{ display: 'flex', alignItems: 'center', gap: '12px', cursor: 'pointer', flex: 1 }}
-                    onMouseDown={(e) => e.stopPropagation()}
-                    onClick={() => toggleGroup(group.id)}
-                  >
-                    {isCollapsed ? <ChevronRight size={18} color={group.color} /> : <ChevronDown size={18} color={group.color} />}
-                    <span style={{ fontSize: '22px' }}>{group.icon}</span>
-                    <h2 style={{ fontSize: '16px', fontWeight: 700, color: group.color, margin: 0 }}>
-                      {group.name} <span style={{ opacity: 0.6, fontSize: '14px', fontWeight: 500 }}>({groupEntries.length})</span>
-                    </h2>
-                  </div>
-                </div>
-
-                {!isCollapsed && (
-                  groupEntries.length === 0 ? (
-                    <DropZone groupId={group.id} color={group.color} label={group.name} icon={group.icon} />
-                  ) : (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                      {/* Drop zone overlay when dragging */}
-                      {dragEntry && dragEntry.group_id !== group.id && (
-                        <DropZone groupId={group.id} color={group.color} label={group.name} icon={group.icon} />
-                      )}
-                      <div style={gridStyle}>
-                        {groupEntries.map(renderEntryCard)}
+                return (
+                  <div key={group.id} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', paddingBottom: '8px', borderBottom: `2px solid ${group.color}40` }}>
+                      <div
+                        style={{ display: 'flex', alignItems: 'center', gap: '12px', cursor: 'pointer', flex: 1 }}
+                        onMouseDown={(e) => e.stopPropagation()}
+                        onClick={() => toggleGroup(group.id)}
+                      >
+                        {isCollapsed ? <ChevronRight size={18} color={group.color} /> : <ChevronDown size={18} color={group.color} />}
+                        <span style={{ fontSize: '22px' }}>{group.icon}</span>
+                        <h2 style={{ fontSize: '16px', fontWeight: 700, color: group.color, margin: 0 }}>
+                          {group.name} <span style={{ opacity: 0.6, fontSize: '14px', fontWeight: 500 }}>({groupEntries.length})</span>
+                        </h2>
                       </div>
                     </div>
-                  )
+
+                    {!isCollapsed && (
+                      groupEntries.length === 0 ? (
+                        <DropZone groupId={group.id} color={group.color} label={group.name} icon={group.icon} />
+                      ) : (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                          {/* Drop zone overlay when dragging */}
+                          {dragEntry && dragEntry.group_id !== group.id && (
+                            <DropZone groupId={group.id} color={group.color} label={group.name} icon={group.icon} />
+                          )}
+                          <div style={gridStyle}>
+                            {groupEntries.map(renderEntryCard)}
+                          </div>
+                        </div>
+                      )
+                    )}
+                  </div>
+                );
+              })}
+
+              {/* Ungrouped entries */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                {groups.length > 0 && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px', paddingBottom: '8px', borderBottom: '1px solid rgba(255,255,255,0.1)' }}>
+                    <Folder size={18} color="rgba(203, 213, 225, 0.5)" />
+                    <h2 style={{ fontSize: '16px', fontWeight: 700, color: 'rgba(203, 213, 225, 0.8)', margin: 0 }}>
+                      Autres éléments <span style={{ opacity: 0.6, fontSize: '14px', fontWeight: 500 }}>({ungrouped.length})</span>
+                    </h2>
+                  </div>
+                )}
+
+                {/* Ungrouped drop zone (only shown when dragging a grouped entry) */}
+                {dragEntry && dragEntry.group_id && (
+                  <UngroupedDropZone />
+                )}
+
+                {ungrouped.length > 0 && (
+                  <div style={gridStyle}>
+                    {ungrouped.map(renderEntryCard)}
+                  </div>
                 )}
               </div>
-            );
-          })}
-
-          {/* Ungrouped entries */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-            {groups.length > 0 && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px', paddingBottom: '8px', borderBottom: '1px solid rgba(255,255,255,0.1)' }}>
-                <Folder size={18} color="rgba(203, 213, 225, 0.5)" />
-                <h2 style={{ fontSize: '16px', fontWeight: 700, color: 'rgba(203, 213, 225, 0.8)', margin: 0 }}>
-                  Autres éléments <span style={{ opacity: 0.6, fontSize: '14px', fontWeight: 500 }}>({ungrouped.length})</span>
-                </h2>
-              </div>
-            )}
-
-            {/* Ungrouped drop zone (only shown when dragging a grouped entry) */}
-            {dragEntry && dragEntry.group_id && (
-              <UngroupedDropZone />
-            )}
-
-            {ungrouped.length > 0 && (
-              <div style={gridStyle}>
-                {ungrouped.map(renderEntryCard)}
-              </div>
-            )}
-          </div>
+            </>
+          )}
         </div>
       </div>
 

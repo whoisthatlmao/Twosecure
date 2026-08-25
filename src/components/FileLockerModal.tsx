@@ -3,7 +3,8 @@ import {
   X, Lock, Download, Trash2, Plus, ShieldCheck,
   Image as ImageIcon, FileText, Film, Music, Archive,
   Code, File, Eye, Search, Grid, List, HardDrive,
-  ChevronLeft, ChevronRight, ZoomIn, ZoomOut, RotateCcw
+  ChevronLeft, ChevronRight, ZoomIn, ZoomOut, RotateCcw,
+  Folder, FolderPlus, CornerUpLeft, Edit2
 } from 'lucide-react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
@@ -21,6 +22,14 @@ export interface LockerFileMeta {
   size_bytes: number;
   mime_type: string;
   locked_at: number;
+  parent_id?: string | null;
+}
+
+export interface LockerFolderMeta {
+  id: string;
+  name: string;
+  parent_id?: string | null;
+  created_at: number;
 }
 
 // ──────────── File Type Helpers ────────────
@@ -254,6 +263,9 @@ export const FileLockerModal: React.FC<FileLockerModalProps> = ({ isOpen, onClos
   const { showToast } = useToast();
   const [files, setFiles] = useState<LockerFileMeta[]>([]);
   const [trashFiles, setTrashFiles] = useState<LockerFileMeta[]>([]);
+  const [folders, setFolders] = useState<LockerFolderMeta[]>([]);
+  const [trashFolders, setTrashFolders] = useState<LockerFolderMeta[]>([]);
+  const [currentFolderId, setCurrentFolderId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [previews, setPreviews] = useState<Record<string, string>>({});
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
@@ -264,6 +276,42 @@ export const FileLockerModal: React.FC<FileLockerModalProps> = ({ isOpen, onClos
   const dropRef = useRef<HTMLDivElement>(null);
   const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
+  const [promptModal, setPromptModal] = useState<{
+    title: string;
+    placeholder: string;
+    defaultValue?: string;
+    onConfirm: (value: string) => void;
+  } | null>(null);
+  const [promptValue, setPromptValue] = useState('');
+  // Drag-and-drop entre cartes
+  const [draggingItem, setDraggingItem] = useState<{ id: string; isFolder: boolean } | null>(null);
+  const draggingItemRef = useRef<{ id: string; isFolder: boolean } | null>(null);
+  const [dragOverFolderId, setDragOverFolderId] = useState<string | null>(null);
+  const [dragOverBreadcrumb, setDragOverBreadcrumb] = useState<string | null>(null);
+  
+  const [contextMenu, setContextMenu] = useState<{
+    x: number; y: number;
+    item: { id: string; isFolder: boolean; name: string };
+  } | null>(null);
+
+  const startDrag = (item: { id: string; isFolder: boolean }) => {
+    draggingItemRef.current = item;
+    setDraggingItem(item);
+  };
+  const endDrag = () => {
+    draggingItemRef.current = null;
+    setDraggingItem(null);
+  };
+
+  const handleMoveItem = async (itemId: string, isFolder: boolean, targetFolderId: string | null) => {
+    try {
+      await invoke('move_locker_item', { id: itemId, newParentId: targetFolderId, isFolder });
+      await loadFiles();
+      showToast('Élément déplacé', 'success');
+    } catch (err: any) {
+      showToast(`Erreur déplacement: ${err}`, 'error');
+    }
+  };
 
   useEffect(() => {
     let unlisten: (() => void) | null = null;
@@ -273,8 +321,19 @@ export const FileLockerModal: React.FC<FileLockerModalProps> = ({ isOpen, onClos
       });
     };
     setup();
+    
+    const handleGlobalClick = () => setContextMenu(null);
+    const handleGlobalKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setContextMenu(null);
+    };
+    
+    window.addEventListener('click', handleGlobalClick);
+    window.addEventListener('keydown', handleGlobalKeyDown);
+    
     return () => {
       if (unlisten) unlisten();
+      window.removeEventListener('click', handleGlobalClick);
+      window.removeEventListener('keydown', handleGlobalKeyDown);
     };
   }, []);
 
@@ -285,6 +344,12 @@ export const FileLockerModal: React.FC<FileLockerModalProps> = ({ isOpen, onClos
       
       const trashList: LockerFileMeta[] = await invoke('get_locker_trash_files');
       setTrashFiles(trashList.sort((a, b) => b.locked_at - a.locked_at));
+
+      const fList: LockerFolderMeta[] = await invoke('get_locker_folders');
+      setFolders(fList.sort((a, b) => b.created_at - a.created_at));
+
+      const fTrashList: LockerFolderMeta[] = await invoke('get_locker_trash_folders');
+      setTrashFolders(fTrashList.sort((a, b) => b.created_at - a.created_at));
     } catch (err: any) {
       showToast(`Erreur chargement: ${err}`, 'error');
     }
@@ -327,7 +392,7 @@ export const FileLockerModal: React.FC<FileLockerModalProps> = ({ isOpen, onClos
       if (!selectedPath) return;
       setLoading(true);
       setProgress(0);
-      await invoke('lock_file', { srcPath: selectedPath as string });
+      await invoke('lock_file', { srcPath: selectedPath as string, parentId: currentFolderId });
       showToast('✅ Fichier chiffré et stocké dans le locker', 'success');
       await loadFiles();
     } catch (err: any) {
@@ -336,6 +401,44 @@ export const FileLockerModal: React.FC<FileLockerModalProps> = ({ isOpen, onClos
       setLoading(false);
       setProgress(null);
     }
+  };
+
+  const handleAddFolder = async () => {
+    try {
+      const selectedPath = await open({ directory: true, multiple: false, title: 'Sélectionner un dossier à chiffrer' });
+      if (!selectedPath) return;
+      setLoading(true);
+      setProgress(0);
+      await invoke('lock_directory', { srcDir: selectedPath as string, parentId: currentFolderId });
+      showToast('✅ Dossier importé et chiffré', 'success');
+      await loadFiles();
+    } catch (err: any) {
+      showToast(`Erreur: ${err}`, 'error');
+    } finally {
+      setLoading(false);
+      setProgress(null);
+    }
+  };
+
+  const handleCreateNewFolder = () => {
+    setPromptValue('');
+    setPromptModal({
+      title: 'Nouveau Dossier',
+      placeholder: 'Nom du dossier...',
+      onConfirm: async (name) => {
+        if (!name.trim()) return;
+        try {
+          setLoading(true);
+          await invoke('create_locker_folder', { name: name.trim(), parentId: currentFolderId });
+          showToast('Dossier créé', 'success');
+          await loadFiles();
+        } catch (err: any) {
+          showToast(`Erreur: ${err}`, 'error');
+        } finally {
+          setLoading(false);
+        }
+      },
+    });
   };
 
   const handleDownload = async (file: LockerFileMeta) => {
@@ -358,8 +461,15 @@ export const FileLockerModal: React.FC<FileLockerModalProps> = ({ isOpen, onClos
     setDeleteConfirm(null);
     try {
       setLoading(true);
-      await invoke(viewTab === 'trash' ? 'purge_locker_file' : 'delete_locker_file', { id });
-      showToast(viewTab === 'trash' ? 'Fichier définitivement supprimé' : 'Fichier placé dans la corbeille', 'info');
+      const isFolder = folders.some(f => f.id === id) || trashFolders.some(f => f.id === id);
+      
+      if (viewTab === 'trash') {
+        await invoke(isFolder ? 'purge_locker_folder' : 'purge_locker_file', { id });
+        showToast(isFolder ? 'Dossier définitivement supprimé' : 'Fichier définitivement supprimé', 'info');
+      } else {
+        await invoke(isFolder ? 'delete_locker_folder' : 'delete_locker_file', { id });
+        showToast(isFolder ? 'Dossier placé dans la corbeille' : 'Fichier placé dans la corbeille', 'info');
+      }
       await loadFiles();
     } catch (err: any) {
       showToast(`Erreur: ${err}`, 'error');
@@ -394,30 +504,46 @@ export const FileLockerModal: React.FC<FileLockerModalProps> = ({ isOpen, onClos
     }
   };
 
-  // Drag & Drop
+  // Drag & Drop (external files from OS) — internal drags use draggingItem state only
   const handleDrop = async (e: React.DragEvent) => {
     e.preventDefault();
     setDragOver(false);
-    const paths = Array.from(e.dataTransfer.files).map((f: any) => f.path || f.name);
+    // If internal move in progress, let the folder's onDrop handle it
+    if (draggingItem) return;
+    // External OS files (fileDropEnabled=false so we get real browser paths)
+    const paths = Array.from(e.dataTransfer.files).map((f: any) => f.path || f.name).filter(Boolean);
     if (paths.length === 0) return;
     setLoading(true);
     setProgress(0);
     let success = 0;
     for (const p of paths) {
-      try {
-        await invoke('lock_file', { srcPath: p });
-        success++;
-      } catch {}
+      try { await invoke('lock_path', { path: p, parentId: currentFolderId }); success++; } catch {}
     }
-    if (success > 0) {
-      showToast(`✅ ${success} fichier(s) chiffré(s)`, 'success');
-      await loadFiles();
+    if (success > 0) { showToast(`✅ ${success} élément(s) chiffré(s)`, 'success'); await loadFiles(); }
+    setLoading(false);
+    setProgress(null);
+  };
+
+  const handleDropOnFolder = async (e: React.DragEvent, targetFolderId: string) => {
+    e.preventDefault();
+    setDragOverFolderId(null);
+    if (draggingItem) return; // internal move — already handled by onDrop directly
+    const paths = Array.from(e.dataTransfer.files).map((f: any) => f.path || f.name).filter(Boolean);
+    if (paths.length === 0) return;
+    setLoading(true);
+    setProgress(0);
+    let success = 0;
+    for (const p of paths) {
+      try { await invoke('lock_path', { path: p, parentId: targetFolderId }); success++; } catch {}
     }
+    if (success > 0) { showToast(`✅ ${success} élément(s) chiffré(s) dans le dossier`, 'success'); await loadFiles(); }
     setLoading(false);
     setProgress(null);
   };
 
   // Stats
+
+
   const totalSize = files.reduce((acc, f) => acc + f.size_bytes, 0);
   const typeCounts: Record<string, number> = {};
   files.forEach(f => {
@@ -425,13 +551,133 @@ export const FileLockerModal: React.FC<FileLockerModalProps> = ({ isOpen, onClos
     typeCounts[cat] = (typeCounts[cat] || 0) + 1;
   });
 
-  const currentList = viewTab === 'files' ? files : trashFiles;
-  const filtered = currentList.filter(f =>
+  const currentList = viewTab === 'files' ? files.filter(f => f.parent_id === currentFolderId) : trashFiles;
+  const currentFoldersList = viewTab === 'files' ? folders.filter(f => f.parent_id === currentFolderId) : trashFolders;
+
+  const filteredFiles = currentList.filter(f =>
     f.original_name.toLowerCase().includes(search.toLowerCase())
   );
+  const filteredFolders = currentFoldersList.filter(f =>
+    f.name.toLowerCase().includes(search.toLowerCase())
+  );
+
+  const getFolderPath = (folderId: string | null): LockerFolderMeta[] => {
+    if (!folderId) return [];
+    const folder = folders.find(f => f.id === folderId);
+    if (!folder) return [];
+    return [...getFolderPath(folder.parent_id ?? null), folder];
+  };
+  const pathFolders = getFolderPath(currentFolderId);
 
   return (
     <>
+      {/* ── Custom Prompt Modal ── */}
+      {promptModal && (
+        <div
+          style={{
+            position: 'fixed', inset: 0, zIndex: 2000,
+            background: 'rgba(2, 1, 8, 0.85)',
+            backdropFilter: 'blur(16px)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+          }}
+          onClick={() => setPromptModal(null)}
+        >
+          <div
+            style={{
+              background: 'linear-gradient(145deg, rgba(20,14,40,0.98), rgba(12,8,28,0.98))',
+              border: '1px solid rgba(139,92,246,0.35)',
+              borderRadius: '20px',
+              padding: '28px 32px',
+              width: '380px',
+              boxShadow: '0 0 60px rgba(139,92,246,0.2), 0 24px 60px rgba(0,0,0,0.7)',
+            }}
+            onClick={e => e.stopPropagation()}
+          >
+            {/* Icon + Title */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '20px' }}>
+              <div style={{
+                width: '40px', height: '40px', borderRadius: '12px',
+                background: 'linear-gradient(135deg, rgba(139,92,246,0.3), rgba(124,58,237,0.15))',
+                border: '1px solid rgba(139,92,246,0.4)',
+                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                color: '#c084fc',
+              }}>
+                <FolderPlus size={18} />
+              </div>
+              <h3 style={{ fontSize: '16px', fontWeight: 800, color: '#fff', margin: 0, letterSpacing: '-0.2px' }}>
+                {promptModal.title}
+              </h3>
+            </div>
+
+            {/* Input */}
+            <input
+              autoFocus
+              value={promptValue}
+              onChange={e => setPromptValue(e.target.value)}
+              onKeyDown={e => {
+                if (e.key === 'Enter' && promptValue.trim()) {
+                  promptModal.onConfirm(promptValue);
+                  setPromptModal(null);
+                }
+                if (e.key === 'Escape') setPromptModal(null);
+              }}
+              placeholder={promptModal.placeholder}
+              style={{
+                width: '100%', boxSizing: 'border-box',
+                padding: '12px 16px', borderRadius: '12px',
+                background: 'rgba(255,255,255,0.05)',
+                border: '1px solid rgba(139,92,246,0.35)',
+                color: '#fff', fontSize: '14px', fontWeight: 500,
+                outline: 'none', marginBottom: '20px',
+                transition: 'border-color 0.2s',
+              }}
+              onFocus={e => e.currentTarget.style.borderColor = 'rgba(139,92,246,0.8)'}
+              onBlur={e => e.currentTarget.style.borderColor = 'rgba(139,92,246,0.35)'}
+            />
+
+            {/* Actions */}
+            <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end' }}>
+              <button
+                onClick={() => setPromptModal(null)}
+                style={{
+                  padding: '10px 20px', borderRadius: '12px',
+                  background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)',
+                  color: 'rgba(203,213,225,0.7)', fontSize: '13px', fontWeight: 600,
+                  cursor: 'pointer', transition: 'all 0.2s',
+                }}
+                onMouseEnter={e => e.currentTarget.style.background = 'rgba(255,255,255,0.1)'}
+                onMouseLeave={e => e.currentTarget.style.background = 'rgba(255,255,255,0.05)'}
+              >
+                Annuler
+              </button>
+              <button
+                onClick={() => {
+                  if (promptValue.trim()) {
+                    promptModal.onConfirm(promptValue);
+                    setPromptModal(null);
+                  }
+                }}
+                disabled={!promptValue.trim()}
+                style={{
+                  padding: '10px 22px', borderRadius: '12px',
+                  background: promptValue.trim()
+                    ? 'linear-gradient(135deg, #7c3aed, #4f46e5)'
+                    : 'rgba(255,255,255,0.05)',
+                  border: '1px solid rgba(255,255,255,0.15)',
+                  color: promptValue.trim() ? '#fff' : 'rgba(255,255,255,0.3)',
+                  fontSize: '13px', fontWeight: 700,
+                  cursor: promptValue.trim() ? 'pointer' : 'not-allowed',
+                  boxShadow: promptValue.trim() ? '0 0 20px rgba(124,58,237,0.35)' : 'none',
+                  transition: 'all 0.2s',
+                }}
+              >
+                Confirmer
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Image Viewer Overlay */}
       {viewerImageId && (
         <ImageViewer
@@ -470,7 +716,7 @@ export const FileLockerModal: React.FC<FileLockerModalProps> = ({ isOpen, onClos
       {/* Main Modal */}
       <div
         style={{ position: 'fixed', inset: 0, background: 'rgba(5, 5, 8, 0.85)', backdropFilter: 'blur(16px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100 }}
-        onClick={(e) => { if (e.target === e.currentTarget && !loading) onClose(); }}
+        onMouseDown={(e) => { if (e.target === e.currentTarget && !loading) onClose(); }}
       >
         <div
           ref={dropRef}
@@ -487,7 +733,8 @@ export const FileLockerModal: React.FC<FileLockerModalProps> = ({ isOpen, onClos
             boxShadow: '0 0 80px rgba(0, 0, 0, 0.95), 0 0 40px rgba(139, 92, 246, 0.15)',
             transition: 'border-color 0.2s, background 0.2s',
           }}
-          onDragOver={e => { e.preventDefault(); setDragOver(true); }}
+          onDragEnter={e => { e.preventDefault(); if (!draggingItemRef.current) setDragOver(true); }}
+          onDragOver={e => { e.preventDefault(); if (!draggingItemRef.current) setDragOver(true); }}
           onDragLeave={() => setDragOver(false)}
           onDrop={handleDrop}
         >
@@ -570,20 +817,106 @@ export const FileLockerModal: React.FC<FileLockerModalProps> = ({ isOpen, onClos
             </button>
           </div>
 
-          {/* Stats bar */}
-          {files.length > 0 && (
-            <div style={{ display: 'flex', gap: '10px', padding: '0 26px 14px 26px', flexShrink: 0, flexWrap: 'wrap' }}>
-              {Object.entries(typeCounts).map(([cat, count]) => {
-                const { color, bg } = getCategoryColor(cat);
-                return (
-                  <div key={cat} style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '5px 12px', borderRadius: '20px', background: bg, border: `1px solid ${color}40` }}>
-                    <CategoryIcon cat={cat} size={13} />
-                    <span style={{ fontSize: '12px', fontWeight: 600, color }}>{count} {cat}</span>
-                  </div>
-                );
-              })}
-            </div>
-          )}
+          {/* Stats bar & Breadcrumbs */}
+          <div style={{ padding: '0 26px 14px 26px', flexShrink: 0, display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            {files.length > 0 && (
+              <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+                {Object.entries(typeCounts).map(([cat, count]) => {
+                  const { color, bg } = getCategoryColor(cat);
+                  return (
+                    <div key={cat} style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '5px 12px', borderRadius: '20px', background: bg, border: `1px solid ${color}40` }}>
+                      <CategoryIcon cat={cat} size={13} />
+                      <span style={{ fontSize: '12px', fontWeight: 600, color }}>{count} {cat}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+            
+            {/* Breadcrumbs */}
+            {viewTab === 'files' && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', overflowX: 'auto', paddingBottom: '4px' }} className="no-scrollbar">
+                <button
+                  onClick={() => setCurrentFolderId(null)}
+                  onDragOver={e => {
+                    e.preventDefault(); e.stopPropagation();
+                    if (draggingItemRef.current) {
+                      setDragOverBreadcrumb('root');
+                      e.dataTransfer.dropEffect = 'move';
+                    }
+                  }}
+                  onDragEnter={e => { e.preventDefault(); e.stopPropagation(); }}
+                  onDragLeave={e => { e.stopPropagation(); setDragOverBreadcrumb(null); }}
+                  onDrop={e => {
+                    e.preventDefault(); e.stopPropagation(); setDragOverBreadcrumb(null);
+                    const current = draggingItemRef.current;
+                    if (current && current.isFolder && current.id !== null) {
+                       // can't drop a folder into itself, but root is not itself. Actually folder can't be root.
+                       handleMoveItem(current.id, current.isFolder, null);
+                    } else if (current) {
+                       handleMoveItem(current.id, current.isFolder, null);
+                    }
+                    endDrag();
+                  }}
+                  style={{
+                    border: dragOverBreadcrumb === 'root' ? '1px dashed #c084fc' : '1px solid transparent',
+                    cursor: 'pointer', padding: '3px 7px', borderRadius: '8px',
+                    color: currentFolderId === null ? '#fff' : 'rgba(203,213,225,0.6)',
+                    fontWeight: currentFolderId === null ? 700 : 500, fontSize: '13px',
+                    display: 'flex', alignItems: 'center', gap: '6px',
+                    background: (currentFolderId === null || dragOverBreadcrumb === 'root') ? 'rgba(139,92,246,0.15)' : 'transparent',
+                    transition: 'all 0.2s',
+                  }}
+                >
+                  <HardDrive size={14} /> Racine
+                </button>
+                {pathFolders.map((f) => (
+                  <React.Fragment key={f.id}>
+                    <ChevronRight size={14} color="rgba(203,213,225,0.3)" />
+                    <button
+                      onClick={() => setCurrentFolderId(f.id)}
+                      onDragOver={e => {
+                        e.preventDefault(); e.stopPropagation();
+                        if (draggingItemRef.current && draggingItemRef.current.id !== f.id) {
+                          setDragOverBreadcrumb(f.id);
+                          e.dataTransfer.dropEffect = 'move';
+                        }
+                      }}
+                      onDragEnter={e => { e.preventDefault(); e.stopPropagation(); }}
+                      onDragLeave={e => { e.stopPropagation(); setDragOverBreadcrumb(null); }}
+                      onDrop={e => {
+                        e.preventDefault(); e.stopPropagation(); setDragOverBreadcrumb(null);
+                        const current = draggingItemRef.current;
+                        if (current && current.id !== f.id) {
+                          handleMoveItem(current.id, current.isFolder, f.id);
+                        }
+                        endDrag();
+                      }}
+                      style={{
+                        border: dragOverBreadcrumb === f.id ? '1px dashed #c084fc' : '1px solid transparent',
+                        cursor: 'pointer', padding: '3px 7px', borderRadius: '8px',
+                        color: currentFolderId === f.id ? '#fff' : 'rgba(203,213,225,0.6)',
+                        fontWeight: currentFolderId === f.id ? 700 : 500, fontSize: '13px',
+                        display: 'flex', alignItems: 'center', gap: '6px',
+                        background: (currentFolderId === f.id || dragOverBreadcrumb === f.id) ? 'rgba(139,92,246,0.15)' : 'transparent',
+                        transition: 'all 0.2s',
+                      }}
+                    >
+                      <Folder size={14} /> {f.name}
+                    </button>
+                  </React.Fragment>
+                ))}
+                {currentFolderId && (
+                  <button
+                    onClick={() => setCurrentFolderId(pathFolders[pathFolders.length - 2]?.id ?? null)}
+                    style={{ marginLeft: 'auto', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', padding: '4px 8px', color: '#cbd5e1', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px', fontSize: '12px' }}
+                  >
+                    <CornerUpLeft size={12} /> Retour
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
 
           {/* Toolbar */}
           <div style={{ display: 'flex', gap: '10px', padding: '0 26px 16px 26px', alignItems: 'center', flexShrink: 0 }}>
@@ -634,14 +967,14 @@ export const FileLockerModal: React.FC<FileLockerModalProps> = ({ isOpen, onClos
             {/* Add button / Empty Trash */}
             {viewTab === 'trash' ? (
               <button
-                onClick={handleEmptyTrash} disabled={loading || trashFiles.length === 0}
+                onClick={handleEmptyTrash} disabled={loading || (trashFiles.length === 0 && trashFolders.length === 0)}
                 style={{
                   display: 'flex', alignItems: 'center', gap: '7px',
                   padding: '8px 16px', borderRadius: '12px',
                   background: 'linear-gradient(135deg, #ef4444, #b91c1c)',
                   border: '1px solid rgba(255,255,255,0.2)',
                   color: '#fff', fontSize: '13px', fontWeight: 700,
-                  cursor: (loading || trashFiles.length === 0) ? 'not-allowed' : 'pointer',
+                  cursor: (loading || (trashFiles.length === 0 && trashFolders.length === 0)) ? 'not-allowed' : 'pointer',
                   boxShadow: '0 0 20px rgba(239,68,68,0.4)',
                   transition: 'all 0.2s',
                 }}
@@ -649,24 +982,60 @@ export const FileLockerModal: React.FC<FileLockerModalProps> = ({ isOpen, onClos
                 <Trash2 size={15} /> Vider
               </button>
             ) : (
-              <button
-                onClick={handleAddFile} disabled={loading}
-                style={{
-                  display: 'flex', alignItems: 'center', gap: '7px',
-                  padding: '8px 16px', borderRadius: '12px',
-                  background: 'linear-gradient(135deg, #7c3aed, #4f46e5)',
-                  border: '1px solid rgba(255,255,255,0.2)',
-                  color: '#fff', fontSize: '13px', fontWeight: 700,
-                  cursor: loading ? 'not-allowed' : 'pointer',
-                  boxShadow: '0 0 20px rgba(124,58,237,0.4)',
-                  transition: 'all 0.2s',
-                }}
-                onMouseEnter={e => { if (!loading) e.currentTarget.style.boxShadow = '0 0 30px rgba(168,85,247,0.6)'; }}
-                onMouseLeave={e => e.currentTarget.style.boxShadow = '0 0 20px rgba(124,58,237,0.4)'}
-              >
-                {loading ? <ShieldCheck size={15} className="pulse-glow" /> : <Plus size={15} />}
-                Ajouter
-              </button>
+              <div style={{ display: 'flex', gap: '6px' }}>
+                <button
+                  onClick={handleCreateNewFolder} disabled={loading}
+                  style={{
+                    display: 'flex', alignItems: 'center', gap: '7px',
+                    padding: '8px 12px', borderRadius: '12px',
+                    background: 'rgba(255,255,255,0.05)',
+                    border: '1px solid rgba(255,255,255,0.1)',
+                    color: '#cbd5e1', fontSize: '13px', fontWeight: 600,
+                    cursor: loading ? 'not-allowed' : 'pointer',
+                    transition: 'all 0.2s',
+                  }}
+                  onMouseEnter={e => e.currentTarget.style.background = 'rgba(255,255,255,0.1)'}
+                  onMouseLeave={e => e.currentTarget.style.background = 'rgba(255,255,255,0.05)'}
+                >
+                  <FolderPlus size={15} /> Nouveau Dossier
+                </button>
+                
+                <button
+                  onClick={handleAddFolder} disabled={loading}
+                  style={{
+                    display: 'flex', alignItems: 'center', gap: '7px',
+                    padding: '8px 12px', borderRadius: '12px',
+                    background: 'rgba(255,255,255,0.05)',
+                    border: '1px solid rgba(255,255,255,0.1)',
+                    color: '#cbd5e1', fontSize: '13px', fontWeight: 600,
+                    cursor: loading ? 'not-allowed' : 'pointer',
+                    transition: 'all 0.2s',
+                  }}
+                  onMouseEnter={e => e.currentTarget.style.background = 'rgba(255,255,255,0.1)'}
+                  onMouseLeave={e => e.currentTarget.style.background = 'rgba(255,255,255,0.05)'}
+                >
+                  <Folder size={15} /> Importer un dossier
+                </button>
+
+                <button
+                  onClick={handleAddFile} disabled={loading}
+                  style={{
+                    display: 'flex', alignItems: 'center', gap: '7px',
+                    padding: '8px 16px', borderRadius: '12px',
+                    background: 'linear-gradient(135deg, #7c3aed, #4f46e5)',
+                    border: '1px solid rgba(255,255,255,0.2)',
+                    color: '#fff', fontSize: '13px', fontWeight: 700,
+                    cursor: loading ? 'not-allowed' : 'pointer',
+                    boxShadow: '0 0 20px rgba(124,58,237,0.4)',
+                    transition: 'all 0.2s',
+                  }}
+                  onMouseEnter={e => { if (!loading) e.currentTarget.style.boxShadow = '0 0 30px rgba(168,85,247,0.6)'; }}
+                  onMouseLeave={e => e.currentTarget.style.boxShadow = '0 0 20px rgba(124,58,237,0.4)'}
+                >
+                  {loading ? <ShieldCheck size={15} className="pulse-glow" /> : <Plus size={15} />}
+                  Ajouter Fichier
+                </button>
+              </div>
             )}
           </div>
 
@@ -685,7 +1054,7 @@ export const FileLockerModal: React.FC<FileLockerModalProps> = ({ isOpen, onClos
 
           {/* Files area */}
           <div style={{ flex: 1, overflowY: 'auto', padding: '0 26px 26px 26px' }} className="no-scrollbar">
-            {filtered.length === 0 ? (
+            {filteredFiles.length === 0 && filteredFolders.length === 0 ? (
               <div style={{ height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: 'rgba(203,213,225,0.35)', gap: '12px' }}>
                 <HardDrive size={52} style={{ opacity: 0.2 }} />
                 <p style={{ fontSize: '15px', fontWeight: 600, color: 'rgba(203,213,225,0.6)', margin: 0 }}>
@@ -697,7 +1066,205 @@ export const FileLockerModal: React.FC<FileLockerModalProps> = ({ isOpen, onClos
               </div>
             ) : viewMode === 'grid' ? (
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))', gap: '14px' }}>
-                {filtered.map(f => {
+                {currentFolderId && viewTab === 'files' && !search && (
+                  <div
+                    onDoubleClick={() => setCurrentFolderId(pathFolders[pathFolders.length - 2]?.id ?? null)}
+                    onDragOver={e => {
+                      e.preventDefault();
+                      if (draggingItem) {
+                        setDragOverFolderId('..');
+                        e.dataTransfer.dropEffect = 'move';
+                      } else if (!draggingItem) {
+                        setDragOverFolderId('..');
+                        e.dataTransfer.dropEffect = 'copy';
+                      }
+                    }}
+                    onDragEnter={e => e.preventDefault()}
+                    onDragLeave={e => {
+                      e.stopPropagation();
+                      setDragOverFolderId(null);
+                    }}
+                    onDrop={e => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setDragOverFolderId(null);
+                      const targetFolderId = pathFolders[pathFolders.length - 2]?.id ?? null;
+                      if (draggingItem) {
+                        handleMoveItem(draggingItem.id, draggingItem.isFolder, targetFolderId as string);
+                      } else if (!draggingItem) {
+                        handleDropOnFolder(e, targetFolderId as string);
+                      }
+                      setDraggingItem(null);
+                    }}
+                    style={{
+                      background: dragOverFolderId === '..' ? 'rgba(139,92,246,0.15)' : 'rgba(255,255,255,0.02)',
+                      border: dragOverFolderId === '..' ? '2px dashed rgba(192,132,252,0.8)' : `1px dashed rgba(255,255,255,0.1)`,
+                      borderRadius: '18px', overflow: 'hidden',
+                      display: 'flex', flexDirection: 'column',
+                      cursor: 'pointer', transition: 'all 0.2s',
+                    }}
+                    onMouseEnter={e => {
+                      if (dragOverFolderId !== '..') {
+                        e.currentTarget.style.border = '1px dashed rgba(255,255,255,0.2)';
+                        e.currentTarget.style.background = 'rgba(255,255,255,0.04)';
+                      }
+                    }}
+                    onMouseLeave={e => {
+                      if (dragOverFolderId !== '..') {
+                        e.currentTarget.style.border = '1px dashed rgba(255,255,255,0.1)';
+                        e.currentTarget.style.background = 'rgba(255,255,255,0.02)';
+                      }
+                    }}
+                  >
+                    <div style={{ height: '90px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                      <CornerUpLeft size={36} color="rgba(203,213,225,0.4)" />
+                    </div>
+                    <div style={{ padding: '10px 12px 8px 12px', flex: 1, display: 'flex', alignItems: 'flex-start', justifyContent: 'center' }}>
+                      <p style={{ fontSize: '13px', fontWeight: 600, color: 'rgba(203,213,225,0.6)', margin: 0 }}>
+                        Retour
+                      </p>
+                    </div>
+                  </div>
+                )}
+                {filteredFolders.map(f => (
+                  <div
+                    key={f.id}
+                    onDoubleClick={() => setCurrentFolderId(f.id)}
+                    onContextMenu={e => {
+                      e.preventDefault();
+                      setContextMenu({ x: e.clientX, y: e.clientY, item: { id: f.id, isFolder: true, name: f.name } });
+                    }}
+                    draggable={viewTab === 'files'}
+                    onDragStart={e => {
+                      e.stopPropagation();
+                      startDrag({ id: f.id, isFolder: true });
+                      e.dataTransfer.effectAllowed = 'move';
+                      e.dataTransfer.setData('text/plain', f.id);
+                    }}
+                    onDragEnd={() => { endDrag(); setDragOverFolderId(null); }}
+                    onDragOver={e => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      if (draggingItemRef.current && draggingItemRef.current.id !== f.id) {
+                        setDragOverFolderId(f.id);
+                        e.dataTransfer.dropEffect = 'move';
+                      }
+                    }}
+                    onDragEnter={e => { e.preventDefault(); e.stopPropagation(); }}
+                    onDragLeave={e => {
+                      e.stopPropagation();
+                      setDragOverFolderId(null);
+                    }}
+                    onDrop={e => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setDragOverFolderId(null);
+                      const current = draggingItemRef.current;
+                      if (current && current.id !== f.id) {
+                        handleMoveItem(current.id, current.isFolder, f.id);
+                      } else if (!current) {
+                        handleDropOnFolder(e, f.id);
+                      }
+                      endDrag();
+                    }}
+                    style={{
+                      background: dragOverFolderId === f.id
+                        ? 'rgba(139,92,246,0.15)'
+                        : 'rgba(255,255,255,0.03)',
+                      border: dragOverFolderId === f.id
+                        ? '2px dashed rgba(192,132,252,0.8)'
+                        : `1px solid rgba(255,255,255,0.07)`,
+                      borderRadius: '18px', overflow: 'hidden',
+                      display: 'flex', flexDirection: 'column',
+                      cursor: 'grab', transition: 'all 0.15s',
+                      opacity: draggingItem?.id === f.id ? 0.4 : 1,
+                      position: 'relative',
+                    }}
+                    onMouseEnter={e => {
+                      if (dragOverFolderId !== f.id) {
+                        e.currentTarget.style.border = '1px solid rgba(139,92,246,0.5)';
+                        e.currentTarget.style.boxShadow = '0 0 20px rgba(139,92,246,0.15)';
+                      }
+                    }}
+                    onMouseLeave={e => {
+                      if (dragOverFolderId !== f.id) {
+                        e.currentTarget.style.border = '1px solid rgba(255,255,255,0.07)';
+                        e.currentTarget.style.boxShadow = 'none';
+                      }
+                    }}
+                  >
+                    {/* Drop overlay — always in DOM, active via pointer-events when dragging */}
+                    <div
+                      style={{
+                        position: 'absolute', inset: 0, zIndex: 20, borderRadius: '18px',
+                        pointerEvents: (draggingItem && draggingItem.id !== f.id) ? 'all' : 'none',
+                      }}
+                      onDragOver={e => { e.preventDefault(); e.stopPropagation(); setDragOverFolderId(f.id); e.dataTransfer.dropEffect = 'move'; }}
+                      onDragEnter={e => { e.preventDefault(); e.stopPropagation(); setDragOverFolderId(f.id); }}
+                      onDragLeave={e => { e.stopPropagation(); setDragOverFolderId(null); }}
+                      onDrop={e => {
+                        e.preventDefault(); e.stopPropagation(); setDragOverFolderId(null);
+                        const current = draggingItemRef.current;
+                        if (current && current.id !== f.id) { handleMoveItem(current.id, current.isFolder, f.id); }
+                        endDrag();
+                      }}
+                    />
+                    <div style={{ height: '90px', background: 'rgba(139,92,246,0.05)', display: 'flex', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none' }}>
+                      <Folder size={40} color="#c084fc" />
+                    </div>
+                    <div style={{ padding: '10px 12px 8px 12px', flex: 1, pointerEvents: 'none' }}>
+                      <p style={{ fontSize: '13px', fontWeight: 600, color: '#fff', margin: '0 0 3px 0', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {f.name}
+                      </p>
+                      <p style={{ fontSize: '10.5px', color: 'rgba(203,213,225,0.45)', margin: 0 }}>
+                        {formatDate(f.created_at)}
+                      </p>
+                    </div>
+                    <div style={{ display: 'flex', borderTop: '1px solid rgba(255,255,255,0.05)', pointerEvents: draggingItem && draggingItem.id !== f.id ? 'none' : undefined }}>
+                      {viewTab === 'trash' ? (
+                        <>
+                          <button
+                            onClick={async (e) => { e.stopPropagation(); await invoke('restore_locker_folder', { id: f.id }); loadFiles(); }} disabled={loading}
+                            style={{ flex: 1, padding: '9px', background: 'none', border: 'none', color: '#10b981', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                            title="Restaurer"
+                          ><RotateCcw size={14} /></button>
+                          <button
+                            onClick={(e) => { e.stopPropagation(); setDeleteConfirm(f.id); }} disabled={loading}
+                            style={{ flex: 1, padding: '9px', background: 'none', border: 'none', borderLeft: '1px solid rgba(255,255,255,0.05)', color: '#ef4444', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                            title="Supprimer définitivement"
+                          ><Trash2 size={14} /></button>
+                        </>
+                      ) : (
+                        <>
+                          <button
+                            onClick={(e) => { 
+                              e.stopPropagation();
+                              setPromptValue(f.name);
+                              setPromptModal({
+                                title: 'Renommer le dossier',
+                                placeholder: 'Nouveau nom...',
+                                defaultValue: f.name,
+                                onConfirm: async (newName) => {
+                                  await invoke('rename_locker_item', { id: f.id, newName, isFolder: true });
+                                  loadFiles();
+                                },
+                              });
+                            }} disabled={loading}
+                            style={{ flex: 1, padding: '9px', background: 'none', border: 'none', color: '#60a5fa', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                            title="Renommer"
+                          ><Edit2 size={14} /></button>
+                          <button
+                            onClick={(e) => { e.stopPropagation(); setDeleteConfirm(f.id); }} disabled={loading}
+                            style={{ flex: 1, padding: '9px', background: 'none', border: 'none', borderLeft: '1px solid rgba(255,255,255,0.05)', color: '#ef4444', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                            title="Mettre à la corbeille"
+                          ><Trash2 size={14} /></button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                ))}
+                
+                {filteredFiles.map(f => {
                   const cat = getFileCategory(f.mime_type, f.original_name);
                   const { color, bg } = getCategoryColor(cat);
                   const isImage = cat === 'image';
@@ -705,13 +1272,26 @@ export const FileLockerModal: React.FC<FileLockerModalProps> = ({ isOpen, onClos
                   return (
                     <div
                       key={f.id}
+                      onContextMenu={e => {
+                        e.preventDefault();
+                        setContextMenu({ x: e.clientX, y: e.clientY, item: { id: f.id, isFolder: false, name: f.original_name } });
+                      }}
+                      draggable={viewTab === 'files'}
+                      onDragStart={e => {
+                        e.stopPropagation();
+                        startDrag({ id: f.id, isFolder: false });
+                        e.dataTransfer.effectAllowed = 'move';
+                        e.dataTransfer.setData('text/plain', f.id);
+                      }}
+                      onDragEnd={() => endDrag()}
                       style={{
                         background: 'rgba(255,255,255,0.03)',
                         border: `1px solid rgba(255,255,255,0.07)`,
                         borderRadius: '18px', overflow: 'hidden',
                         display: 'flex', flexDirection: 'column',
-                        cursor: isImage ? 'zoom-in' : 'default',
+                        cursor: isImage ? 'zoom-in' : 'grab',
                         transition: 'all 0.2s',
+                        opacity: draggingItem?.id === f.id ? 0.4 : 1,
                       }}
                       onMouseEnter={e => { e.currentTarget.style.border = `1px solid ${color}50`; e.currentTarget.style.boxShadow = `0 0 20px ${color}15`; }}
                       onMouseLeave={e => { e.currentTarget.style.border = '1px solid rgba(255,255,255,0.07)'; e.currentTarget.style.boxShadow = 'none'; }}
@@ -803,19 +1383,214 @@ export const FileLockerModal: React.FC<FileLockerModalProps> = ({ isOpen, onClos
             ) : (
               // List mode
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                {filtered.map(f => {
+                {currentFolderId && viewTab === 'files' && !search && (
+                  <div
+                    onDoubleClick={() => setCurrentFolderId(pathFolders[pathFolders.length - 2]?.id ?? null)}
+                    onDragOver={e => {
+                      e.preventDefault();
+                      if (draggingItem) {
+                        setDragOverFolderId('..');
+                        e.dataTransfer.dropEffect = 'move';
+                      } else if (!draggingItem) {
+                        setDragOverFolderId('..');
+                        e.dataTransfer.dropEffect = 'copy';
+                      }
+                    }}
+                    onDragEnter={e => e.preventDefault()}
+                    onDragLeave={e => {
+                      e.stopPropagation();
+                      setDragOverFolderId(null);
+                    }}
+                    onDrop={e => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setDragOverFolderId(null);
+                      const targetFolderId = pathFolders[pathFolders.length - 2]?.id ?? null;
+                      if (draggingItem) {
+                        handleMoveItem(draggingItem.id, draggingItem.isFolder, targetFolderId as string);
+                      } else if (!draggingItem) {
+                        handleDropOnFolder(e, targetFolderId as string);
+                      }
+                      setDraggingItem(null);
+                    }}
+                    style={{
+                      display: 'flex', alignItems: 'center', gap: '14px',
+                      padding: '12px 16px', borderRadius: '16px',
+                      background: dragOverFolderId === '..' ? 'rgba(139,92,246,0.15)' : 'rgba(255,255,255,0.01)',
+                      border: dragOverFolderId === '..' ? '2px dashed rgba(192,132,252,0.8)' : '1px dashed rgba(255,255,255,0.05)',
+                      cursor: 'pointer', transition: 'all 0.2s',
+                    }}
+                    onMouseEnter={e => {
+                      if (dragOverFolderId !== '..') {
+                        e.currentTarget.style.background = 'rgba(255,255,255,0.03)';
+                        e.currentTarget.style.borderColor = 'rgba(255,255,255,0.1)';
+                      }
+                    }}
+                    onMouseLeave={e => {
+                      if (dragOverFolderId !== '..') {
+                        e.currentTarget.style.background = 'rgba(255,255,255,0.01)';
+                        e.currentTarget.style.borderColor = 'rgba(255,255,255,0.05)';
+                      }
+                    }}
+                  >
+                    <div style={{ width: '44px', height: '44px', borderRadius: '12px', background: 'transparent', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                      <CornerUpLeft size={20} color="rgba(203,213,225,0.4)" />
+                    </div>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <p style={{ fontSize: '13.5px', fontWeight: 600, color: 'rgba(203,213,225,0.6)', margin: 0 }}>
+                        Retour
+                      </p>
+                    </div>
+                  </div>
+                )}
+                {filteredFolders.map(f => (
+                  <div
+                    key={f.id}
+                    onDoubleClick={() => setCurrentFolderId(f.id)}
+                    onContextMenu={e => {
+                      e.preventDefault();
+                      setContextMenu({ x: e.clientX, y: e.clientY, item: { id: f.id, isFolder: true, name: f.name } });
+                    }}
+                    draggable={viewTab === 'files'}
+                    onDragStart={e => {
+                      e.stopPropagation();
+                      startDrag({ id: f.id, isFolder: true });
+                      e.dataTransfer.effectAllowed = 'move';
+                      e.dataTransfer.setData('text/plain', f.id);
+                    }}
+                    onDragEnd={() => { endDrag(); setDragOverFolderId(null); }}
+                    onDragOver={e => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      if (draggingItemRef.current && draggingItemRef.current.id !== f.id) {
+                        setDragOverFolderId(f.id);
+                        e.dataTransfer.dropEffect = 'move';
+                      }
+                    }}
+                    onDragEnter={e => { e.preventDefault(); e.stopPropagation(); }}
+                    onDragLeave={e => {
+                      e.stopPropagation();
+                      setDragOverFolderId(null);
+                    }}
+                    onDrop={e => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setDragOverFolderId(null);
+                      const current = draggingItemRef.current;
+                      if (current && current.id !== f.id) {
+                        handleMoveItem(current.id, current.isFolder, f.id);
+                      } else if (!current) {
+                        handleDropOnFolder(e, f.id);
+                      }
+                      endDrag();
+                    }}
+                    style={{
+                      display: 'flex', alignItems: 'center', gap: '14px',
+                      padding: '12px 16px', borderRadius: '16px',
+                      background: dragOverFolderId === f.id
+                        ? 'rgba(139,92,246,0.15)'
+                        : 'rgba(255,255,255,0.025)',
+                      border: dragOverFolderId === f.id
+                        ? '2px dashed rgba(192,132,252,0.8)'
+                        : '1px solid rgba(255,255,255,0.05)',
+                      cursor: 'grab', transition: 'all 0.15s',
+                      opacity: draggingItem?.id === f.id ? 0.4 : 1,
+                      position: 'relative',
+                    }}
+                    onMouseEnter={e => {
+                      if (dragOverFolderId !== f.id) {
+                        e.currentTarget.style.background = 'rgba(139,92,246,0.06)';
+                        e.currentTarget.style.borderColor = 'rgba(139,92,246,0.2)';
+                      }
+                    }}
+                    onMouseLeave={e => {
+                      if (dragOverFolderId !== f.id) {
+                        e.currentTarget.style.background = 'rgba(255,255,255,0.025)';
+                        e.currentTarget.style.borderColor = 'rgba(255,255,255,0.05)';
+                      }
+                    }}
+                  >
+                    {/* Drop overlay — always in DOM, active via pointer-events when dragging */}
+                    <div
+                      style={{
+                        position: 'absolute', inset: 0, zIndex: 20, borderRadius: '16px',
+                        pointerEvents: (draggingItem && draggingItem.id !== f.id) ? 'all' : 'none',
+                      }}
+                      onDragOver={e => { e.preventDefault(); e.stopPropagation(); setDragOverFolderId(f.id); e.dataTransfer.dropEffect = 'move'; }}
+                      onDragEnter={e => { e.preventDefault(); e.stopPropagation(); setDragOverFolderId(f.id); }}
+                      onDragLeave={e => { e.stopPropagation(); setDragOverFolderId(null); }}
+                      onDrop={e => {
+                        e.preventDefault(); e.stopPropagation(); setDragOverFolderId(null);
+                        const current = draggingItemRef.current;
+                        if (current && current.id !== f.id) { handleMoveItem(current.id, current.isFolder, f.id); }
+                        endDrag();
+                      }}
+                    />
+                    <div style={{ width: '44px', height: '44px', borderRadius: '12px', background: 'rgba(139,92,246,0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, pointerEvents: 'none' }}>
+                      <Folder size={20} color="#c084fc" />
+                    </div>
+                    <div style={{ flex: 1, minWidth: 0, pointerEvents: 'none' }}>
+                      <p style={{ fontSize: '13.5px', fontWeight: 600, color: '#fff', margin: '0 0 3px 0', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {f.name}
+                      </p>
+                      <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+                        <span style={{ fontSize: '11px', color: 'rgba(203,213,225,0.45)' }}>Dossier</span>
+                        <span style={{ fontSize: '11px', color: 'rgba(203,213,225,0.35)' }}>{formatDate(f.created_at)}</span>
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', gap: '8px', flexShrink: 0 }}>
+                      {viewTab === 'trash' ? (
+                        <>
+                          <button onClick={async (e) => { e.stopPropagation(); await invoke('restore_locker_folder', { id: f.id }); loadFiles(); }} disabled={loading} style={{ background: 'rgba(16,185,129,0.1)', border: '1px solid rgba(16,185,129,0.3)', color: '#10b981', cursor: 'pointer', padding: '8px', borderRadius: '10px', display: 'flex' }} title="Restaurer"><RotateCcw size={15} /></button>
+                          <button onClick={(e) => { e.stopPropagation(); setDeleteConfirm(f.id); }} disabled={loading} style={{ background: 'rgba(239,68,68,0.1)', border: '1px solid rgba(239,68,68,0.3)', color: '#ef4444', cursor: 'pointer', padding: '8px', borderRadius: '10px', display: 'flex' }} title="Supprimer définitivement"><Trash2 size={15} /></button>
+                        </>
+                      ) : (
+                        <>
+                          <button onClick={(e) => { 
+                            e.stopPropagation();
+                            setPromptValue(f.name);
+                            setPromptModal({
+                              title: 'Renommer le dossier',
+                              placeholder: 'Nouveau nom...',
+                              defaultValue: f.name,
+                              onConfirm: async (newName) => {
+                                await invoke('rename_locker_item', { id: f.id, newName, isFolder: true });
+                                loadFiles();
+                              },
+                            });
+                          }} disabled={loading} style={{ background: 'rgba(96,165,250,0.1)', border: '1px solid rgba(96,165,250,0.3)', color: '#60a5fa', cursor: 'pointer', padding: '8px', borderRadius: '10px', display: 'flex' }} title="Renommer"><Edit2 size={15} /></button>
+                          <button onClick={(e) => { e.stopPropagation(); setDeleteConfirm(f.id); }} disabled={loading} style={{ background: 'rgba(239,68,68,0.1)', border: '1px solid rgba(239,68,68,0.3)', color: '#ef4444', cursor: 'pointer', padding: '8px', borderRadius: '10px', display: 'flex' }} title="Mettre à la corbeille"><Trash2 size={15} /></button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                ))}
+                {filteredFiles.map(f => {
                   const cat = getFileCategory(f.mime_type, f.original_name);
                   const { color, bg } = getCategoryColor(cat);
                   const isImage = cat === 'image';
                   return (
                     <div
                       key={f.id}
+                      onContextMenu={e => {
+                        e.preventDefault();
+                        setContextMenu({ x: e.clientX, y: e.clientY, item: { id: f.id, isFolder: false, name: f.original_name } });
+                      }}
+                      draggable={viewTab === 'files'}
+                      onDragStart={e => {
+                        e.stopPropagation();
+                        startDrag({ id: f.id, isFolder: false });
+                        e.dataTransfer.effectAllowed = 'move';
+                      }}
+                      onDragEnd={() => endDrag()}
                       style={{
                         display: 'flex', alignItems: 'center', gap: '14px',
                         padding: '12px 16px', borderRadius: '16px',
                         background: 'rgba(255,255,255,0.025)',
                         border: '1px solid rgba(255,255,255,0.05)',
                         transition: 'all 0.2s',
+                        cursor: 'grab',
+                        opacity: draggingItem?.id === f.id ? 0.4 : 1,
                       }}
                       onMouseEnter={e => { e.currentTarget.style.background = 'rgba(139,92,246,0.06)'; e.currentTarget.style.borderColor = 'rgba(139,92,246,0.2)'; }}
                       onMouseLeave={e => { e.currentTarget.style.background = 'rgba(255,255,255,0.025)'; e.currentTarget.style.borderColor = 'rgba(255,255,255,0.05)'; }}
@@ -872,6 +1647,102 @@ export const FileLockerModal: React.FC<FileLockerModalProps> = ({ isOpen, onClos
           </div>
         </div>
       </div>
+      {/* Context Menu */}
+      {contextMenu && (
+        <div
+          style={{
+            position: 'fixed', left: contextMenu.x, top: contextMenu.y, zIndex: 9999,
+            background: 'rgba(20, 15, 30, 0.85)', backdropFilter: 'blur(16px)',
+            border: '1px solid rgba(255, 255, 255, 0.1)', borderRadius: '14px',
+            padding: '6px', minWidth: '180px', display: 'flex', flexDirection: 'column', gap: '2px',
+            boxShadow: '0 8px 32px rgba(0, 0, 0, 0.4)',
+          }}
+          onClick={e => e.stopPropagation()}
+          onContextMenu={e => e.preventDefault()}
+        >
+          {!contextMenu.item.isFolder && (
+            <button
+              onClick={() => {
+                const f = filteredFiles.find(f => f.id === contextMenu.item.id);
+                if (f && getFileCategory(f.mime_type, f.original_name) === 'image') setViewerImageId(f.id);
+                setContextMenu(null);
+              }}
+              style={{
+                display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 12px',
+                background: 'transparent', border: 'none', color: '#fff', cursor: 'pointer',
+                borderRadius: '8px', fontSize: '13px', fontWeight: 500, textAlign: 'left',
+              }}
+              onMouseEnter={e => e.currentTarget.style.background = 'rgba(255, 255, 255, 0.1)'}
+              onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
+            >
+              <Eye size={14} /> Aperçu
+            </button>
+          )}
+          
+          <button
+            onClick={() => {
+              setPromptValue(contextMenu.item.name);
+              setPromptModal({
+                title: contextMenu.item.isFolder ? 'Renommer le dossier' : 'Renommer le fichier',
+                placeholder: 'Nouveau nom...',
+                defaultValue: contextMenu.item.name,
+                onConfirm: async (newName) => {
+                  await invoke('rename_locker_item', { id: contextMenu.item.id, newName, isFolder: contextMenu.item.isFolder });
+                  loadFiles();
+                },
+              });
+              setContextMenu(null);
+            }}
+            style={{
+              display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 12px',
+              background: 'transparent', border: 'none', color: '#fff', cursor: 'pointer',
+              borderRadius: '8px', fontSize: '13px', fontWeight: 500, textAlign: 'left',
+            }}
+            onMouseEnter={e => e.currentTarget.style.background = 'rgba(255, 255, 255, 0.1)'}
+            onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
+          >
+            <Edit2 size={14} /> Renommer
+          </button>
+          
+          {!contextMenu.item.isFolder && (
+            <button
+              onClick={() => {
+                const f = filteredFiles.find(f => f.id === contextMenu.item.id);
+                if (f) handleDownload(f);
+                setContextMenu(null);
+              }}
+              style={{
+                display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 12px',
+                background: 'transparent', border: 'none', color: '#10b981', cursor: 'pointer',
+                borderRadius: '8px', fontSize: '13px', fontWeight: 500, textAlign: 'left',
+              }}
+              onMouseEnter={e => e.currentTarget.style.background = 'rgba(16, 185, 129, 0.1)'}
+              onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
+            >
+              <Download size={14} /> Télécharger
+            </button>
+          )}
+          
+          <hr style={{ border: 'none', borderTop: '1px solid rgba(255, 255, 255, 0.1)', margin: '4px 0' }} />
+          
+          <button
+            onClick={() => {
+              setDeleteConfirm(contextMenu.item.id);
+              setContextMenu(null);
+            }}
+            style={{
+              display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 12px',
+              background: 'transparent', border: 'none', color: '#ef4444', cursor: 'pointer',
+              borderRadius: '8px', fontSize: '13px', fontWeight: 500, textAlign: 'left',
+            }}
+            onMouseEnter={e => e.currentTarget.style.background = 'rgba(239, 68, 68, 0.1)'}
+            onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
+          >
+            <Trash2 size={14} /> Mettre à la corbeille
+          </button>
+        </div>
+      )}
     </>
   );
 };
+

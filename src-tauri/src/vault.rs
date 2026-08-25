@@ -51,6 +51,9 @@ pub struct VaultEntry {
     // Feature 3: groupe personnalisé (Option pour rétrocompatibilité)
     #[serde(default)]
     pub group_id: Option<String>,
+    // Feature: Backup codes for 2FA
+    #[serde(default)]
+    pub backup_codes: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone, Default)]

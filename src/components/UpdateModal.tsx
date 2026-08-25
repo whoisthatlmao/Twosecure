@@ -7,9 +7,12 @@ import { useToast } from './Toast';
 interface UpdateModalProps {
   isOpen: boolean;
   onClose: () => void;
+  /** Pre-filled from useUpdateCheck hook if an update was already detected */
+  remoteVersion?: string;
+  updateNotes?: string;
 }
 
-export const UpdateModal: React.FC<UpdateModalProps> = ({ isOpen, onClose }) => {
+export const UpdateModal: React.FC<UpdateModalProps> = ({ isOpen, onClose, remoteVersion }) => {
   const { showToast } = useToast();
   const [checking, setChecking] = useState(false);
   const [updateAvailable, setUpdateAvailable] = useState<any>(null);
@@ -22,6 +25,13 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({ isOpen, onClose }) => 
   useEffect(() => {
     getVersion().then(v => setCurrentVersion(v)).catch(() => setCurrentVersion('?'));
   }, []);
+
+  // Pre-fill status message if update detected by background hook
+  useEffect(() => {
+    if (isOpen && remoteVersion) {
+      setStatusMessage(`Nouvelle version v${remoteVersion} détectée !`);
+    }
+  }, [isOpen, remoteVersion]);
 
   const checkForUpdates = async () => {
     setChecking(true);

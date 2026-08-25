@@ -27,6 +27,7 @@ export const EntryModal: React.FC<EntryModalProps> = ({
   const [showPassword, setShowPassword] = useState(false);
   const [url, setUrl]               = useState('');
   const [totpSecret, setTotpSecret] = useState('');
+  const [backupCodes, setBackupCodes] = useState('');
   const [notes, setNotes]           = useState('');
   const [category, setCategory]     = useState<EntryCategory>('Password');
   const [groupId, setGroupId]       = useState<string>('');
@@ -45,6 +46,7 @@ export const EntryModal: React.FC<EntryModalProps> = ({
       setPassword(entryToEdit.password);
       setUrl(entryToEdit.url);
       setTotpSecret(entryToEdit.totp_secret || '');
+      setBackupCodes(entryToEdit.backup_codes || '');
       setNotes(entryToEdit.notes || '');
       setCategory(entryToEdit.category === 'Totp' ? 'Password' : entryToEdit.category);
       setGroupId(entryToEdit.group_id || '');
@@ -54,7 +56,7 @@ export const EntryModal: React.FC<EntryModalProps> = ({
       setCardCvv(entryToEdit.card_cvv || '');
     } else {
       setTitle(''); setUsername(''); setPassword('');
-      setUrl(''); setTotpSecret(''); setNotes('');
+      setUrl(''); setTotpSecret(''); setBackupCodes(''); setNotes('');
       setCategory('Password');
       setGroupId('');
       setCardHolder(''); setCardNumber(''); setCardExpiry(''); setCardCvv('');
@@ -99,6 +101,7 @@ export const EntryModal: React.FC<EntryModalProps> = ({
       password: category === 'Card' ? cardCvv : password,
       url,
       totp_secret:  totpSecret.trim()  ? totpSecret.trim()  : undefined,
+      backup_codes: backupCodes.trim()  ? backupCodes.trim() : undefined,
       notes:        notes.trim()        ? notes.trim()        : undefined,
       category,
       favorite:    entryToEdit ? entryToEdit.favorite   : false,
@@ -142,7 +145,7 @@ export const EntryModal: React.FC<EntryModalProps> = ({
         display: 'flex', alignItems: 'center', justifyContent: 'center',
         zIndex: 100,
       }}
-      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
+      onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
     >
       <div
         className="glass-panel animate-fade-in"
@@ -394,16 +397,27 @@ export const EntryModal: React.FC<EntryModalProps> = ({
 
               {/* TOTP — Visible for Totp and Password categories */}
               {(category === 'Totp' || category === 'Password') && (
-                <div>
-                  {fieldLabel('Secret TOTP 2FA (Optionnel)')}
-                  <input
-                    type="text" className="input-field font-mono"
-                    placeholder="ex: JBSWY3DPEHPK3PXP"
-                    value={totpSecret}
-                    onChange={(e) => setTotpSecret(e.target.value)}
-                    style={inputStyle}
-                  />
-                </div>
+                <>
+                  <div>
+                    {fieldLabel('Secret TOTP 2FA (Optionnel)')}
+                    <input
+                      type="text" className="input-field font-mono"
+                      placeholder="ex: JBSWY3DPEHPK3PXP"
+                      value={totpSecret}
+                      onChange={(e) => setTotpSecret(e.target.value)}
+                      style={inputStyle}
+                    />
+                  </div>
+                  <div>
+                    {fieldLabel('Codes de secours 2FA / Backup codes')}
+                    <textarea
+                      className="input-field font-mono" rows={3}
+                      placeholder="Collez vos codes de secours ici (ex: ZGAS-SLKB-Z6FQ-6FS3...)"
+                      value={backupCodes} onChange={(e) => setBackupCodes(e.target.value)}
+                      style={{ resize: 'vertical', ...inputStyle, fontSize: '11px', letterSpacing: '1px' }}
+                    />
+                  </div>
+                </>
               )}
 
               {/* URL — Hidden for Note */}

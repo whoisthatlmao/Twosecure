@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "TwoSecure",
-  "version": "0.2.7",
+  "version": "0.2.8",
   "identifier": "com.twosecure.app",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -10,10 +10,6 @@
     "frontendDist": "../dist"
   },
   "app": {
-    "trayIcon": {
-      "iconPath": "icons/icon.ico",
-      "iconAsTemplate": false
-    },
     "windows": [
       {
         "title": "2Secure - Encrypted Vault",
@@ -24,7 +20,8 @@
         "center": true,
         "focus": true,
         "backgroundColor": "#050508",
-        "theme": "Dark"
+        "theme": "Dark",
+        "dragDropEnabled": false
       }
     ],
     "security": {

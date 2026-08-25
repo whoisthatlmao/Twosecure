@@ -19,11 +19,26 @@ pub struct LockerFileMeta {
     pub locked_at: u64,
     #[serde(default)]
     pub deleted_at: Option<u64>,
+    #[serde(default)]
+    pub parent_id: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct LockerFolderMeta {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub parent_id: Option<String>,
+    pub created_at: u64,
+    #[serde(default)]
+    pub deleted_at: Option<u64>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone, Default)]
 struct LockerIndex {
     files: Vec<LockerFileMeta>,
+    #[serde(default)]
+    folders: Vec<LockerFolderMeta>,
 }
 
 /// Retourne le dossier de stockage du locker
@@ -59,8 +74,38 @@ fn load_index(master_key: &MasterKey) -> Result<LockerIndex, String> {
     let encrypted: EncryptedData = serde_json::from_str(&content)
         .map_err(|e| format!("Format index locker invalide: {}", e))?;
     let decrypted = decrypt_bytes(&encrypted, master_key)?;
-    let index: LockerIndex = serde_json::from_slice(&decrypted)
+    let mut index: LockerIndex = serde_json::from_slice(&decrypted)
         .map_err(|e| format!("Erreur désérialisation index locker: {}", e))?;
+
+    // --- Vérification d'intégrité (correction des fichiers/dossiers orphelins) ---
+    let folder_ids: std::collections::HashSet<String> = index.folders.iter().map(|f| f.id.clone()).collect();
+    let mut needs_save = false;
+
+    // 1. Fichiers orphelins (leur dossier parent n'existe plus dans l'index)
+    for file in index.files.iter_mut() {
+        if let Some(pid) = &file.parent_id {
+            if !folder_ids.contains(pid) {
+                file.parent_id = None; // Ramener le fichier à la racine
+                needs_save = true;
+            }
+        }
+    }
+
+    // 2. Dossiers orphelins (leur dossier parent n'existe plus)
+    for folder in index.folders.iter_mut() {
+        if let Some(pid) = &folder.parent_id {
+            if !folder_ids.contains(pid) {
+                folder.parent_id = None; // Ramener le dossier à la racine
+                needs_save = true;
+            }
+        }
+    }
+
+    // Sauvegarder automatiquement l'index s'il a été corrigé
+    if needs_save {
+        let _ = save_index(&index, master_key);
+    }
+
     Ok(index)
 }
 
@@ -144,7 +189,7 @@ pub fn list_locker_files(master_key: &MasterKey) -> Result<Vec<LockerFileMeta>, 
 }
 
 /// Chiffrer un fichier et l'ajouter au locker
-pub fn encrypt_file<F>(src_path: &str, master_key: &MasterKey, mut on_progress: F) -> Result<LockerFileMeta, String>
+pub fn encrypt_file<F>(src_path: &str, parent_id: Option<String>, master_key: &MasterKey, mut on_progress: F) -> Result<LockerFileMeta, String>
 where
     F: FnMut(u32) + Send + 'static,
 {
@@ -218,6 +263,7 @@ where
         mime_type,
         locked_at: get_current_timestamp(),
         deleted_at: None,
+        parent_id,
     };
 
     // Mettre à jour l'index
@@ -381,4 +427,190 @@ pub fn restore_file(id: &str, master_key: &MasterKey) -> Result<(), String> {
     } else {
         Err("Fichier introuvable dans la corbeille".to_string())
     }
+}
+
+// ──────────────────────────────────────────────────────────────────────────────
+// GESTION DES DOSSIERS
+// ──────────────────────────────────────────────────────────────────────────────
+
+pub fn list_locker_folders(master_key: &MasterKey) -> Result<Vec<LockerFolderMeta>, String> {
+    let index = load_index(master_key)?;
+    Ok(index.folders.into_iter().filter(|f| f.deleted_at.is_none()).collect())
+}
+
+pub fn list_trash_folders(master_key: &MasterKey) -> Result<Vec<LockerFolderMeta>, String> {
+    let index = load_index(master_key)?;
+    Ok(index.folders.into_iter().filter(|f| f.deleted_at.is_some()).collect())
+}
+
+pub fn create_locker_folder(name: &str, parent_id: Option<String>, master_key: &MasterKey) -> Result<LockerFolderMeta, String> {
+    let folder = LockerFolderMeta {
+        id: uuid_v4(),
+        name: name.to_string(),
+        parent_id,
+        created_at: get_current_timestamp(),
+        deleted_at: None,
+    };
+    let mut index = load_index(master_key)?;
+    index.folders.push(folder.clone());
+    save_index(&index, master_key)?;
+    Ok(folder)
+}
+
+pub fn rename_locker_item(id: &str, new_name: &str, is_folder: bool, master_key: &MasterKey) -> Result<(), String> {
+    let mut index = load_index(master_key)?;
+    if is_folder {
+        if let Some(folder) = index.folders.iter_mut().find(|f| f.id == id) {
+            folder.name = new_name.to_string();
+        }
+    } else {
+        if let Some(file) = index.files.iter_mut().find(|f| f.id == id) {
+            file.original_name = new_name.to_string();
+        }
+    }
+    save_index(&index, master_key)?;
+    Ok(())
+}
+
+pub fn move_locker_item(id: &str, new_parent_id: Option<String>, is_folder: bool, master_key: &MasterKey) -> Result<(), String> {
+    let mut index = load_index(master_key)?;
+    if is_folder {
+        if let Some(folder) = index.folders.iter_mut().find(|f| f.id == id) {
+            folder.parent_id = new_parent_id;
+        }
+    } else {
+        if let Some(file) = index.files.iter_mut().find(|f| f.id == id) {
+            file.parent_id = new_parent_id;
+        }
+    }
+    save_index(&index, master_key)?;
+    Ok(())
+}
+
+fn get_all_descendants(start_id: &str, index: &LockerIndex) -> (Vec<String>, Vec<String>) {
+    let mut folders_to_delete = vec![start_id.to_string()];
+    let mut files_to_delete = vec![];
+    let mut idx = 0;
+    while idx < folders_to_delete.len() {
+        let curr = folders_to_delete[idx].clone();
+        for f in &index.folders {
+            if f.parent_id == Some(curr.clone()) && !folders_to_delete.contains(&f.id) {
+                folders_to_delete.push(f.id.clone());
+            }
+        }
+        for f in &index.files {
+            if f.parent_id == Some(curr.clone()) && !files_to_delete.contains(&f.id) {
+                files_to_delete.push(f.id.clone());
+            }
+        }
+        idx += 1;
+    }
+    (folders_to_delete, files_to_delete)
+}
+
+pub fn soft_delete_folder(id: &str, master_key: &MasterKey) -> Result<(), String> {
+    let mut index = load_index(master_key)?;
+    let ts = get_current_timestamp();
+    let (folders_to_del, files_to_del) = get_all_descendants(id, &index);
+
+    for f in index.folders.iter_mut() {
+        if folders_to_del.contains(&f.id) && f.deleted_at.is_none() {
+            f.deleted_at = Some(ts);
+        }
+    }
+    for f in index.files.iter_mut() {
+        if files_to_del.contains(&f.id) && f.deleted_at.is_none() {
+            f.deleted_at = Some(ts);
+        }
+    }
+    save_index(&index, master_key)?;
+    Ok(())
+}
+
+pub fn restore_folder(id: &str, master_key: &MasterKey) -> Result<(), String> {
+    let mut index = load_index(master_key)?;
+    let (folders_to_restore, files_to_restore) = get_all_descendants(id, &index);
+
+    for f in index.folders.iter_mut() {
+        if folders_to_restore.contains(&f.id) {
+            f.deleted_at = None;
+        }
+    }
+    for f in index.files.iter_mut() {
+        if files_to_restore.contains(&f.id) {
+            f.deleted_at = None;
+        }
+    }
+    save_index(&index, master_key)?;
+    Ok(())
+}
+
+pub fn remove_locker_folder(id: &str, master_key: &MasterKey) -> Result<(), String> {
+    let mut index = load_index(master_key)?;
+    let (folders_to_del, files_to_del) = get_all_descendants(id, &index);
+
+    // Physically delete files
+    for file_id in &files_to_del {
+        if let Ok(path) = get_locker_file_path(file_id) {
+            if path.exists() {
+                let _ = fs::remove_file(&path);
+            }
+        }
+    }
+
+    index.folders.retain(|f| !folders_to_del.contains(&f.id));
+    index.files.retain(|f| !files_to_del.contains(&f.id));
+    
+    save_index(&index, master_key)?;
+    Ok(())
+}
+
+pub fn lock_directory<F>(
+    src_dir: &str,
+    parent_id: Option<String>,
+    master_key: &MasterKey,
+    mut on_progress: F,
+) -> Result<(), String>
+where
+    F: FnMut(u32) + Send + 'static + Clone,
+{
+    let root = PathBuf::from(src_dir.trim());
+    if !root.is_dir() {
+        return Err(format!("Le chemin n'est pas un dossier: {:?}", root));
+    }
+    let root_name = root.file_name().and_then(|n| n.to_str()).unwrap_or("Dossier importé");
+
+    let root_folder = create_locker_folder(root_name, parent_id, master_key)?;
+
+    fn process_dir(
+        dir: PathBuf,
+        parent_folder_id: String,
+        master_key: &MasterKey,
+    ) -> Result<(), String> {
+        let entries = fs::read_dir(&dir).map_err(|e| format!("Erreur lecture dossier {:?}: {}", dir, e))?;
+        for entry in entries {
+            let entry = entry.map_err(|e| format!("Erreur entrée: {}", e))?;
+            let path = entry.path();
+            let name = entry.file_name().to_string_lossy().to_string();
+
+            if path.is_dir() {
+                let new_folder = create_locker_folder(&name, Some(parent_folder_id.clone()), master_key)?;
+                process_dir(path, new_folder.id, master_key)?;
+            } else if path.is_file() {
+                if let Some(path_str) = path.to_str() {
+                    let _ = encrypt_file(
+                        path_str,
+                        Some(parent_folder_id.clone()),
+                        master_key,
+                        |_| {},
+                    )?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    process_dir(root, root_folder.id, master_key)?;
+    on_progress(100);
+    Ok(())
 }

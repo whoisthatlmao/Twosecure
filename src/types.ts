@@ -25,6 +25,7 @@ export interface VaultEntry {
   card_expiry?: string;
   card_cvv?: string;
   group_id?: string;
+  backup_codes?: string;
 }
 
 export interface TotpResponse {

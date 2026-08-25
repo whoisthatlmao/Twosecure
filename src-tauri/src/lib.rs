@@ -633,16 +633,37 @@ fn get_locker_files(state: State<'_, AppState>) -> Result<Vec<LockerFileMeta>, S
 }
 
 #[tauri::command]
-async fn lock_file(window: tauri::Window, state: State<'_, AppState>, src_path: String) -> Result<LockerFileMeta, String> {
+async fn lock_file(window: tauri::Window, state: State<'_, AppState>, src_path: String, parent_id: Option<String>) -> Result<LockerFileMeta, String> {
     use tauri::Emitter;
     let key = {
         let key_guard = state.master_key.lock().unwrap();
         key_guard.as_ref().ok_or_else(|| "Coffre-fort verrouillé".to_string())?.clone()
     };
     tokio::task::spawn_blocking(move || {
-        locker::encrypt_file(&src_path, &key, move |percent| {
+        locker::encrypt_file(&src_path, parent_id, &key, move |percent| {
             window.emit("locker-progress", percent).ok();
         })
+    }).await.map_err(|e| format!("Erreur thread: {}", e))?
+}
+
+#[tauri::command]
+async fn lock_path(window: tauri::Window, state: State<'_, AppState>, path: String, parent_id: Option<String>) -> Result<(), String> {
+    use tauri::Emitter;
+    let key = {
+        let key_guard = state.master_key.lock().unwrap();
+        key_guard.as_ref().ok_or_else(|| "Coffre-fort verrouillé".to_string())?.clone()
+    };
+    tokio::task::spawn_blocking(move || {
+        let p = std::path::Path::new(&path);
+        if p.is_dir() {
+            locker::lock_directory(&path, parent_id, &key, move |percent| {
+                window.emit("locker-progress", percent).ok();
+            })
+        } else {
+            locker::encrypt_file(&path, parent_id, &key, move |percent| {
+                window.emit("locker-progress", percent).ok();
+            }).map(|_| ())
+        }
     }).await.map_err(|e| format!("Erreur thread: {}", e))?
 }
 
@@ -726,6 +747,102 @@ async fn preview_locker_file(state: State<'_, AppState>, id: String) -> Result<S
         let (bytes, mime) = locker::preview_locker_file(&id, &key)?;
         let b64 = general_purpose::STANDARD.encode(&bytes);
         Ok(format!("data:{};base64,{}", mime, b64))
+    }).await.map_err(|e| format!("Erreur thread: {}", e))?
+}
+
+// -- NOUVELLES COMMANDES DOSSIERS --
+
+#[tauri::command]
+fn get_locker_folders(state: State<'_, AppState>) -> Result<Vec<locker::LockerFolderMeta>, String> {
+    let key_guard = state.master_key.lock().unwrap();
+    let key = key_guard.as_ref().ok_or_else(|| "Coffre-fort verrouillé".to_string())?;
+    locker::list_locker_folders(key)
+}
+
+#[tauri::command]
+fn get_locker_trash_folders(state: State<'_, AppState>) -> Result<Vec<locker::LockerFolderMeta>, String> {
+    let key_guard = state.master_key.lock().unwrap();
+    let key = key_guard.as_ref().ok_or_else(|| "Coffre-fort verrouillé".to_string())?;
+    locker::list_trash_folders(key)
+}
+
+#[tauri::command]
+async fn create_locker_folder(state: State<'_, AppState>, name: String, parent_id: Option<String>) -> Result<locker::LockerFolderMeta, String> {
+    let key = {
+        let key_guard = state.master_key.lock().unwrap();
+        key_guard.as_ref().ok_or_else(|| "Coffre-fort verrouillé".to_string())?.clone()
+    };
+    tokio::task::spawn_blocking(move || {
+        locker::create_locker_folder(&name, parent_id, &key)
+    }).await.map_err(|e| format!("Erreur thread: {}", e))?
+}
+
+#[tauri::command]
+async fn rename_locker_item(state: State<'_, AppState>, id: String, new_name: String, is_folder: bool) -> Result<(), String> {
+    let key = {
+        let key_guard = state.master_key.lock().unwrap();
+        key_guard.as_ref().ok_or_else(|| "Coffre-fort verrouillé".to_string())?.clone()
+    };
+    tokio::task::spawn_blocking(move || {
+        locker::rename_locker_item(&id, &new_name, is_folder, &key)
+    }).await.map_err(|e| format!("Erreur thread: {}", e))?
+}
+
+#[tauri::command]
+async fn move_locker_item(state: State<'_, AppState>, id: String, new_parent_id: Option<String>, is_folder: bool) -> Result<(), String> {
+    let key = {
+        let key_guard = state.master_key.lock().unwrap();
+        key_guard.as_ref().ok_or_else(|| "Coffre-fort verrouillé".to_string())?.clone()
+    };
+    tokio::task::spawn_blocking(move || {
+        locker::move_locker_item(&id, new_parent_id, is_folder, &key)
+    }).await.map_err(|e| format!("Erreur thread: {}", e))?
+}
+
+#[tauri::command]
+async fn lock_directory(window: tauri::Window, state: State<'_, AppState>, src_dir: String, parent_id: Option<String>) -> Result<(), String> {
+    use tauri::Emitter;
+    let key = {
+        let key_guard = state.master_key.lock().unwrap();
+        key_guard.as_ref().ok_or_else(|| "Coffre-fort verrouillé".to_string())?.clone()
+    };
+    tokio::task::spawn_blocking(move || {
+        locker::lock_directory(&src_dir, parent_id, &key, move |percent| {
+            window.emit("locker-progress", percent).ok();
+        })
+    }).await.map_err(|e| format!("Erreur thread: {}", e))?
+}
+
+#[tauri::command]
+async fn delete_locker_folder(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    let key = {
+        let key_guard = state.master_key.lock().unwrap();
+        key_guard.as_ref().ok_or_else(|| "Coffre-fort verrouillé".to_string())?.clone()
+    };
+    tokio::task::spawn_blocking(move || {
+        locker::soft_delete_folder(&id, &key)
+    }).await.map_err(|e| format!("Erreur thread: {}", e))?
+}
+
+#[tauri::command]
+async fn purge_locker_folder(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    let key = {
+        let key_guard = state.master_key.lock().unwrap();
+        key_guard.as_ref().ok_or_else(|| "Coffre-fort verrouillé".to_string())?.clone()
+    };
+    tokio::task::spawn_blocking(move || {
+        locker::remove_locker_folder(&id, &key)
+    }).await.map_err(|e| format!("Erreur thread: {}", e))?
+}
+
+#[tauri::command]
+async fn restore_locker_folder(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    let key = {
+        let key_guard = state.master_key.lock().unwrap();
+        key_guard.as_ref().ok_or_else(|| "Coffre-fort verrouillé".to_string())?.clone()
+    };
+    tokio::task::spawn_blocking(move || {
+        locker::restore_folder(&id, &key)
     }).await.map_err(|e| format!("Erreur thread: {}", e))?
 }
 
@@ -832,6 +949,7 @@ pub fn run() {
             let menu = Menu::with_items(app, &[&show_i, &lock_i, &quit_i])?;
 
             let _tray = TrayIconBuilder::new()
+                .icon(app.default_window_icon().unwrap().clone())
                 .menu(&menu)
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, event| match event.id.as_ref() {
@@ -930,6 +1048,17 @@ pub fn run() {
             restore_locker_file,
             empty_locker_trash,
             preview_locker_file,
+            // Nouveautés: Dossiers Locker
+            get_locker_folders,
+            get_locker_trash_folders,
+            create_locker_folder,
+            rename_locker_item,
+            move_locker_item,
+            lock_directory,
+            lock_path,
+            delete_locker_folder,
+            purge_locker_folder,
+            restore_locker_folder,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

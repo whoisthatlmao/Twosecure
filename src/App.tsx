@@ -17,6 +17,7 @@ import { GroupManagerModal } from './components/GroupManagerModal';
 import { FileLockerModal } from './components/FileLockerModal';
 import { useToast } from './components/Toast';
 import { useAutoLock } from './hooks/useAutoLock';
+import { useUpdateCheck } from './hooks/useUpdateCheck';
 
 export function App() {
   const { showToast } = useToast();
@@ -39,6 +40,8 @@ export function App() {
   const [isTelegramSetupOpen, setIsTelegramSetupOpen] = useState(false);
   const [isGroupManagerOpen, setIsGroupManagerOpen] = useState(false);
   const [isLockerOpen, setIsLockerOpen] = useState(false);
+
+  const { hasUpdate, remoteVersion, notes: updateNotes } = useUpdateCheck();
 
   const checkStatus = async () => {
     try {
@@ -244,6 +247,8 @@ export function App() {
         ? item.favorite
         : currentCategory === 'Totp'
         ? (item.category === 'Totp' || Boolean(item.totp_secret))
+        : groups.some(g => g.id === currentCategory)
+        ? item.group_id === currentCategory
         : item.category === currentCategory;
 
     const query = searchQuery.toLowerCase();
@@ -280,6 +285,7 @@ export function App() {
         onOpenUpdate={() => setIsUpdateOpen(true)}
         groups={groups}
         onOpenLocker={() => setIsLockerOpen(true)}
+        hasUpdate={hasUpdate}
       />
 
       <main style={{ flex: 1, display: 'flex', flexDirection: 'column', height: '100vh', overflow: 'hidden', background: '#050508' }}>
@@ -304,6 +310,7 @@ export function App() {
           onToggleFavorite={handleToggleFavorite}
           onOpenGroupManager={() => setIsGroupManagerOpen(true)}
           onEntriesChanged={loadEntries}
+          disableGrouping={groups.some(g => g.id === currentCategory)}
         />
       </main>
 
@@ -355,6 +362,8 @@ export function App() {
       <UpdateModal
         isOpen={isUpdateOpen}
         onClose={() => setIsUpdateOpen(false)}
+        remoteVersion={remoteVersion ?? undefined}
+        updateNotes={updateNotes ?? undefined}
       />
 
       <TelegramSetupModal

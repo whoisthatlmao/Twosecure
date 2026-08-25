@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { ShieldCheck, Key, CreditCard, FileText, Star, Lock, Shield, HardDriveDownload, Timer, Trash2, Settings, ShieldCheck as ShieldIcon, RefreshCw, User } from 'lucide-react';
+import { ShieldCheck, Key, CreditCard, Star, Lock, Shield, HardDriveDownload, Timer, Trash2, Settings, ShieldCheck as ShieldIcon, RefreshCw, User } from 'lucide-react';
 import { invoke } from '@tauri-apps/api/core';
 
 
@@ -17,6 +17,7 @@ interface SidebarProps {
   onOpenUpdate?: () => void;
   groups?: VaultGroup[];
   onOpenLocker?: () => void;
+  hasUpdate?: boolean;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -31,6 +32,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onOpenUpdate,
   groups = [],
   onOpenLocker,
+  hasUpdate = false,
 }) => {
   const [username, setUsername] = useState<string>('');
 
@@ -42,7 +44,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'favorites', label: 'Favoris',             icon: Star,        count: entryCounts['favorites'] || 0 },
     { id: 'Password',  label: 'Mots de passe',       icon: Key,         count: entryCounts['Password']  || 0 },
     { id: 'Card',      label: 'Cartes bancaires',    icon: CreditCard,  count: entryCounts['Card']      || 0 },
-    { id: 'Note',      label: 'Notes sécurisées',    icon: FileText,    count: entryCounts['Note']      || 0 },
   ];
 
   return (
@@ -272,109 +273,123 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </nav>
 
       {/* Footer Section (Always pinned to bottom) */}
-      <div style={{ flexShrink: 0, display: 'flex', flexDirection: 'column', gap: '6px', paddingTop: '4px' }}>
-        {/* Security Status Card */}
-        <div style={{
-          background: 'rgba(13, 10, 24, 0.5)',
-          border: '1px solid rgba(139, 92, 246, 0.15)',
-          borderRadius: '14px',
-          padding: '8px 12px',
-        }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '2px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <Shield size={13} color="#8b5cf6" />
-              <span style={{ fontSize: '11px', fontWeight: 700, color: '#ffffff' }}>Argon2id · AES-256</span>
-            </div>
-            <span style={{ fontSize: '10px', color: '#10b981', display: 'flex', alignItems: 'center', gap: '3px', fontWeight: 600 }}>
-              <Timer size={10} /> 5m
-            </span>
+      <div style={{ flexShrink: 0, display: 'flex', flexDirection: 'column', gap: '10px', paddingTop: '16px', borderTop: '1px solid rgba(139, 92, 246, 0.15)' }}>
+        
+        {/* Security Status (Minimalist) */}
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 4px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <Shield size={12} color="#8b5cf6" />
+            <span style={{ fontSize: '10px', fontWeight: 600, color: 'rgba(203, 213, 225, 0.5)', letterSpacing: '0.5px' }}>ARGON2ID · AES-256</span>
           </div>
+          <span style={{ fontSize: '10px', color: '#10b981', display: 'flex', alignItems: 'center', gap: '3px', fontWeight: 600 }}>
+            <Timer size={10} /> 5m
+          </span>
         </div>
 
-        {/* Audit & Trash grid */}
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
+        {/* Minimalist Icon Toolbar */}
+        <div style={{ 
+          display: 'flex', 
+          alignItems: 'center', 
+          justifyContent: 'space-between',
+          background: 'rgba(13, 10, 24, 0.4)',
+          border: '1px solid rgba(139, 92, 246, 0.1)',
+          borderRadius: '12px',
+          padding: '6px',
+        }}>
+          {[
+            { onClick: onOpenAudit, icon: ShieldIcon, color: '#a855f7', title: 'Audit' },
+            { onClick: onOpenTrash, icon: Trash2, color: 'rgba(203, 213, 225, 0.7)', title: 'Corbeille', hoverColor: '#ef4444' },
+            { onClick: onOpenImportExport, icon: HardDriveDownload, color: 'rgba(203, 213, 225, 0.7)', title: 'Import / Export', hoverColor: '#ffffff' },
+            { onClick: onOpenSettings, icon: Settings, color: 'rgba(203, 213, 225, 0.7)', title: 'Paramètres', hoverColor: '#c084fc' },
+          ].map((btn, i) => (
+            <button
+              key={i}
+              onClick={btn.onClick}
+              title={btn.title}
+              style={{
+                width: '32px',
+                height: '32px',
+                borderRadius: '8px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                background: 'transparent',
+                border: 'none',
+                cursor: 'pointer',
+                transition: 'all 0.2s ease',
+                color: btn.color,
+              }}
+              onMouseEnter={(e) => {
+                e.currentTarget.style.background = 'rgba(139, 92, 246, 0.15)';
+                e.currentTarget.style.color = btn.hoverColor || btn.color;
+              }}
+              onMouseLeave={(e) => {
+                e.currentTarget.style.background = 'transparent';
+                e.currentTarget.style.color = btn.color;
+              }}
+            >
+              <btn.icon size={16} />
+            </button>
+          ))}
+          
+          {/* Update Button (Special badge treatment) */}
           <button
-            onClick={onOpenAudit}
-            className="secondary-btn"
-            style={{ padding: '8px 6px', fontSize: '11.5px', justifyContent: 'center' }}
-            title="Audit de Sécurité"
+            onClick={onOpenUpdate}
+            title={hasUpdate ? 'Mise à jour disponible !' : 'Rechercher des mises à jour'}
+            style={{
+              width: '32px', height: '32px', borderRadius: '8px',
+              display: 'flex', alignItems: 'center', justifyContent: 'center',
+              background: hasUpdate ? 'rgba(245, 158, 11, 0.15)' : 'transparent',
+              border: 'none', cursor: 'pointer', transition: 'all 0.2s ease',
+              color: hasUpdate ? '#f59e0b' : 'rgba(203, 213, 225, 0.7)',
+              position: 'relative'
+            }}
+            onMouseEnter={(e) => { e.currentTarget.style.background = hasUpdate ? 'rgba(245, 158, 11, 0.25)' : 'rgba(139, 92, 246, 0.15)'; e.currentTarget.style.color = hasUpdate ? '#f59e0b' : '#ffffff'; }}
+            onMouseLeave={(e) => { e.currentTarget.style.background = hasUpdate ? 'rgba(245, 158, 11, 0.15)' : 'transparent'; e.currentTarget.style.color = hasUpdate ? '#f59e0b' : 'rgba(203, 213, 225, 0.7)'; }}
           >
-            <ShieldIcon size={13} color="#a855f7" />
-            <span>Audit</span>
-          </button>
-          <button
-            onClick={onOpenTrash}
-            className="secondary-btn"
-            style={{ padding: '8px 6px', fontSize: '11.5px', justifyContent: 'center' }}
-            title="Corbeille de restauration"
-          >
-            <Trash2 size={13} color="#ef4444" />
-            <span>Corbeille</span>
+            <RefreshCw size={16} />
+            {hasUpdate && (
+              <span style={{
+                position: 'absolute', top: '4px', right: '4px', width: '6px', height: '6px',
+                borderRadius: '50%', background: '#f59e0b', boxShadow: '0 0 6px #f59e0b',
+                animation: 'pulse-badge 1.8s ease-in-out infinite',
+              }} />
+            )}
           </button>
         </div>
 
-        {/* Import / Export Button */}
-        <button
-          onClick={onOpenImportExport}
-          className="secondary-btn"
-          style={{
-            width: '100%',
-            justifyContent: 'center',
-            padding: '8px',
-            fontSize: '12px',
-          }}
-        >
-          <HardDriveDownload size={13} />
-          <span>Import / Export</span>
-        </button>
-
-        {/* Lock Button */}
+        {/* Lock Button (Prominent) */}
         <button
           onClick={onLock}
-          className="secondary-btn"
           style={{
             width: '100%',
+            display: 'flex',
+            alignItems: 'center',
             justifyContent: 'center',
-            padding: '9px',
+            gap: '8px',
+            padding: '10px',
             fontSize: '12.5px',
-            borderColor: 'rgba(239, 68, 68, 0.3)',
+            fontWeight: 600,
+            borderRadius: '12px',
+            border: '1px solid rgba(239, 68, 68, 0.25)',
             color: '#ef4444',
             background: 'rgba(239, 68, 68, 0.08)',
+            cursor: 'pointer',
+            transition: 'all 0.2s',
+            boxShadow: '0 4px 12px rgba(239, 68, 68, 0.05)'
           }}
           onMouseEnter={(e) => {
-            e.currentTarget.style.background = 'rgba(239, 68, 68, 0.2)';
-            e.currentTarget.style.color = '#ff6b6b';
+            e.currentTarget.style.background = 'rgba(239, 68, 68, 0.15)';
+            e.currentTarget.style.boxShadow = '0 4px 15px rgba(239, 68, 68, 0.15)';
           }}
           onMouseLeave={(e) => {
             e.currentTarget.style.background = 'rgba(239, 68, 68, 0.08)';
-            e.currentTarget.style.color = '#ef4444';
+            e.currentTarget.style.boxShadow = '0 4px 12px rgba(239, 68, 68, 0.05)';
           }}
         >
-          <Lock size={13} />
-          <span>Verrouiller</span>
+          <Lock size={15} />
+          <span>Verrouiller le coffre</span>
         </button>
-
-        {/* Settings & Update buttons */}
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
-          <button
-            onClick={onOpenSettings}
-            className="secondary-btn"
-            title="Paramètres de sécurité"
-            style={{ padding: '8px 6px', fontSize: '11.5px', justifyContent: 'center' }}
-          >
-            <Settings size={13} color="#c084fc" />
-            <span>Paramètres</span>
-          </button>
-          <button
-            onClick={onOpenUpdate}
-            className="secondary-btn"
-            title="Rechercher des mises à jour"
-            style={{ padding: '8px 6px', fontSize: '11.5px', justifyContent: 'center' }}
-          >
-            <RefreshCw size={13} color="#a855f7" />
-            <span>MàJ</span>
-          </button>
-        </div>
       </div>
     </aside>
   );
