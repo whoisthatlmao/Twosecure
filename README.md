@@ -1,3 +1,4 @@
+
 <div align="center">
 
 <img src="src-tauri/icons/128x128.png" alt="TwoSecure Logo" width="120" />
@@ -248,4 +249,3 @@ Made with ❤️ and 🦀 Rust by **whoisthatlmao**
 *If TwoSecure is useful to you, ⭐ the project!*
 
 </div>
-~~~~[cite: 1]
