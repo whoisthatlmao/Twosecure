@@ -1,4 +1,5 @@
 <div align="center">
+
 <img src="src-tauri/icons/128x128.png" alt="TwoSecure Logo" width="120" />
 
 # 🔐 TwoSecure
@@ -20,23 +21,23 @@
 > [!WARNING]
 > **Windows SmartScreen Warning**
 >
-> When you first launch the installer, Windows Defender SmartScreen may display a **"Windows protected your PC"** message with the publisher listed as "Unknown publisher".
+> When launching the installer for the first time, Windows Defender SmartScreen may display a **"Windows protected your PC"** message stating *"Unknown publisher"*.
 >
-> **This application is not malicious.** This message appears only because the binary has not yet been signed with a commercial code-signing certificate. The complete source code is available here for public review.
+> **This application is not malicious.** The message appears solely because the binary is not yet signed with a commercial code signing certificate. The full source code is available here for public audit.
 >
 > **To install anyway:**
 > 1. Click **"More info"**
 > 2. Click **"Run anyway"**
 >
-> Code signing is currently being set up through [SignPath.io](https://signpath.io) and will be enabled in a future release.
+> Code signing is currently being set up via [SignPath.io](https://signpath.io) and will be active in an upcoming release.
 
 ---
 
 ## ✨ Overview
 
-**TwoSecure** is a **100% local** password manager built with Tauri 2 (Rust + React). All your data is encrypted directly on your machine using AES-256-GCM and Argon2id — no servers, no cloud, and no data leaks.
+**TwoSecure** is a **100% local** password manager built with Tauri 2 (Rust + React). All your data is encrypted with AES-256-GCM and Argon2id directly on your machine — no servers, no cloud, no possible leaks.
 
-> 🛡️ Designed for users who trust no one but themselves to keep their secrets safe.
+> 🛡️ Built for users who trust no one else with their secrets.
 
 ---
 
@@ -45,53 +46,53 @@
 ### 🔒 Core Security
 | Feature | Details |
 |---|---|
-| **AES-256-GCM Encryption** | Authenticated encryption |
+| **AES-256-GCM Encryption** | End-to-end authenticated encryption |
 | **Argon2id Key Derivation** | Protection against brute-force attacks |
-| **100% Local Storage** | No data is sent externally |
-| **Automatic Locking** | Vault is locked when the application closes |
+| **100% Local Storage** | No data sent externally |
+| **Auto-Lock** | Vault locked when the application closes |
 
 ### 📂 Entry Management
 - **Passwords** — with a built-in strong password generator
-- **Bank cards** — secure storage for card numbers
-- **Secure notes** — encrypted private notes
-- **TOTP 2FA** — OTP codes integrated into password entries
-- **2FA backup codes** — encrypted storage for backup codes (e.g. OVH, Google recovery codes, etc.)
+- **Credit Cards** — secure storage for card numbers
+- **Secure Notes** — encrypted private notes
+- **2FA TOTP** — built-in OTP codes inside password entries
+- **2FA Backup Codes** — encrypted storage for recovery codes (e.g., OVH, Google, etc.)
 - **Favorites** — quick access to your important entries
-- **Custom groups** — organize entries into groups with custom colors and icons
-- **Entry trash** — securely delete entries with the option to restore them
+- **Custom Groups** — organize entries into groups with custom colors and icons
+- **Entry Trash** — safe deletion with restore support
 
 ### 🗄️ File Locker (File Encryption)
-- **Local file encryption** — secure any large file using AES-256-GCM
-- **Folder organization** — folder hierarchy with breadcrumb navigation
-- **Full drag and drop support** — drag and drop files into folders, or onto the breadcrumb to move them back to the root
-- **Context menu (right-click)** — rename, download, move, or delete files with a right-click
-- **Grid and List views** — switch between a card-based grid and a compact list view
-- **Asynchronous performance** — background encryption/decryption with a real-time progress bar
-- **Dedicated trash** — soft-delete lets you recover accidentally deleted files before permanently removing them
+- **Local File Encryption** — Secure any large file with AES-256-GCM
+- **Folder Organization** — Folder tree with breadcrumb navigation
+- **Full Drag & Drop** — Drag and drop files into folders, or onto the breadcrumb to move them back to the root
+- **Context Menu (Right-Click)** — Rename, download, move, or delete with a right-click
+- **Grid & List Views** — Switch between a card grid view and a compact list view
+- **Async Performance** — Background encryption/decryption with a real-time progress bar
+- **Dedicated Trash** — Soft-delete to recover accidentally deleted files before permanent deletion
 
 ### 🔍 Security Audit
-- Detects **weak** passwords (entropy < 50 bits)
-- Detects **reused** passwords
+- Detection of **weak** passwords (entropy < 50 bits)
+- Detection of **reused** passwords
 - Overall vault security score
-- Automatically excludes bank cards and notes
+- Automatic exclusion of credit cards and notes
 
 ### 🤖 Telegram Two-Factor Authentication (Optional)
-- Confirm vault access through a Telegram bot
+- Vault unlock confirmation via a Telegram bot
 - Optional configuration in Settings
 - Fully configurable with your own bot token
 
 ### ⚙️ Advanced Settings
-- **Master password change** with full re-encryption
-- **Vault export/import** (encrypted JSON)
-- **Vault reset**
-- **Automatic updates** through GitHub Releases
+- **Master Password Change** with full re-encryption
+- **Vault Export/Import** (encrypted JSON)
+- **Vault Reset**
+- **Automatic Updates** via GitHub Releases
 
 ### 🖥️ User Experience
-- **System tray** icon for quick access
+- **System Tray** icon for quick access
 - Modern dark **glassmorphism** interface
 - Custom **toast notifications**
-- Displays the system **username**
-- Window with native Windows **dark theme**
+- System **username** display
+- Native Windows **dark mode** window
 
 ---
 
@@ -100,23 +101,23 @@
 ### v0.2.7 — August 25, 2026
 
 #### 🆕 New Features
-- **2FA Backup Codes**: Added a dedicated field to the entry creation/editing modal for storing 2FA recovery codes (OVH, Google, GitHub, etc.). They are discreetly displayed as a `Backup Codes ✅` badge in the entry view.
-- **Drag and Drop to Root via Breadcrumb**: You can now drag a file or folder directly onto the breadcrumb ("Root" or any parent folder) to move it there instantly, with purple visual feedback.
-- **Context menu (right-click)** for File Locker files and folders: Preview, Rename, Download, Move to Trash — available in both Grid and List views, with a glassmorphism design.
+- **2FA Backup Codes**: Added a dedicated field in the entry creation/edit modal to store 2FA recovery codes (OVH, Google, GitHub, etc.). Discreetly displayed as a `Backup codes ✅` badge in the entry view.
+- **Drag & Drop to Root via Breadcrumb**: You can now drag a file or folder directly onto the breadcrumb ("Root" or any parent folder) to move it there instantly, with purple visual feedback.
+- **Context Menu (Right-Click)** on File Locker files and folders: Preview, Rename, Download, Move to trash — available in both Grid and List views, with a glassmorphism design.
 
 #### 🐛 Bug Fixes
-- **File Locker drag and drop fixed**: Fixed a critical Windows (WebView2) bug where the "not allowed" cursor (🚫) prevented all file drops. Root cause: Tauri was natively intercepting all drag events before they reached React. Fixed by setting `"dragDropEnabled": false` in `tauri.conf.json`.
-- **Long URLs in password cards**: Very long links no longer push action icons (favorite, edit, delete) out of position. URLs are truncated with an ellipsis (`...`), and buttons remain fixed on the right.
-- **Internal drag and drop (file → folder)**: Fixed a React stale-closure issue — the `onDragOver` and `onDrop` handlers now use a synchronous `useRef` (`draggingItemRef`) instead of asynchronous state, preventing the value from being `null` when the drop occurs.
-- **Modal closing unexpectedly**: Replaced `onClick` with `onMouseDown` on the backdrop of the `EntryModal` and `FileLockerModal` modals. Selecting text inside a modal and releasing the mouse outside it no longer closes the window.
-- **Duplicate system tray icon**: Removed the default icon configuration from `tauri.conf.json`. The `TrayIcon` is now managed manually in `lib.rs`, preventing duplicate icons in the system tray.
+- **File Locker Drag & Drop Fixed**: Resolved a critical bug on Windows (WebView2) where the "prohibited" cursor (🚫) blocked drops. Root cause: Tauri natively intercepted all drag events before React. Fixed via `"dragDropEnabled": false` in `tauri.conf.json`.
+- **Long URLs in Password Cards**: Very long URLs no longer push action icons (favorite, edit, delete) out of alignment. URLs are truncated with an ellipsis (`...`) while action buttons stay fixed on the right.
+- **Internal Drag & Drop (file → folder)**: Fixed a React stale closure — `onDragOver` and `onDrop` handlers now use a synchronous `useRef` (`draggingItemRef`) instead of asynchronous state so the value isn't `null` at drop time.
+- **Modal Closing Unexpectedly**: Replaced `onClick` with `onMouseDown` on the backdrop of `EntryModal` and `FileLockerModal`. Selecting text inside a modal and releasing the mouse outside no longer closes the window.
+- **Duplicate System Tray Icon**: Removed the default tray icon configuration in `tauri.conf.json`. `TrayIcon` is now managed manually in `lib.rs`, preventing duplicate icons in the system tray.
 
 ---
 
 ## 🛠️ Tech Stack
 
 ### Backend (Rust)
-| Technology | Purpose |
+| Technology | Role |
 |---|---|
 | **[Tauri 2](https://tauri.app)** | Cross-platform native framework |
 | **[AES-256-GCM](https://docs.rs/aes-gcm)** (`aes-gcm`) | Authenticated encryption |
@@ -127,128 +128,14 @@
 | **[Rand](https://docs.rs/rand)** | Cryptographically secure random generation |
 
 ### Frontend (React / TypeScript)
-| Technology | Purpose |
+| Technology | Role |
 |---|---|
 | **[React 18](https://react.dev)** | User interface |
-| **[TypeScript](https://www.typescriptlang.org)** | Static typing |
-| **[Vite 7](https://vitejs.dev)** | Fast build tool |
+| **[TypeScript](https://www.typescriptlang.org)** | Strong typing |
+| **[Vite 7](https://vitejs.dev)** | Ultra-fast build tool |
 | **[Lucide React](https://lucide.dev)** | Modern icons |
 | **[@tauri-apps/api](https://tauri.app/v2/api/js/)** | Tauri JS bridge |
 | **[@tauri-apps/plugin-updater](https://github.com/tauri-apps/plugins-workspace)** | Automatic updates |
-| **Vanilla CSS** | Custom glassmorphism styling |
+| **Vanilla CSS** | Custom glassmorphism styles |
 
 ### Encryption Architecture
-```
-Master password
-        ↓
-   Argon2id (32-byte salt, 3 iterations, 64MB memory)
-        ↓
-   256-bit derived key
-        ↓
-   AES-256-GCM (random 96-bit nonce per operation)
-        ↓
-   Encrypted vault (stored in %APPDATA%/twosecure/)
-```
-
----
-
-## 📦 Installation
-
-### Download the Installer
-Go to the [Releases](https://github.com/whoisthatlmao/Twosecure/releases) page and download the Windows installer.
-
-```
-TwoSecure_x.x.x_x64-setup.exe
-```
-
-> [!NOTE]
-> If Windows SmartScreen displays a warning, click **"More info"** and then **"Run anyway"**. See the notice at the top of this README.
-
-### Build from Source
-
-**Requirements:**
-- [Rust](https://www.rust-lang.org/tools/install) 1.80+
-- [Node.js](https://nodejs.org) 18+
-- [Visual Studio C++ Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/)
-
-```bash
-# Clone the repository
-git clone https://github.com/whoisthatlmao/Twosecure.git
-cd Twosecure
-
-# Install dependencies
-npm install
-
-# Run in development mode
-npm run tauri dev
-
-# Build for production
-npm run tauri build
-```
-
----
-
-## 🔄 Automatic Updates
-
-TwoSecure supports signed automatic updates through [tauri-plugin-updater](https://github.com/tauri-apps/plugins-workspace/tree/v2/plugins/updater).
-
-- Updates are checked against this GitHub repository (`releases/latest.json`)
-- Every update is **cryptographically signed** (minisign)
-- The signature is verified **before** installation
-
----
-
-## 🔐 Security
-
-### Threat Model
-TwoSecure protects against:
-- ✅ Physical device theft (encrypted vault)
-- ✅ Unauthorized access to the Windows session
-- ✅ Data leaks to third-party servers (100% local)
-- ✅ Dictionary attacks (Argon2id)
-
-TwoSecure does **not** protect against:
-- ❌ Malware with access to the process memory
-- ❌ Hardware-level keyloggers
-- ❌ Compromise of your active Windows session
-
-### Data Storage
-```
-Windows: %APPDATA%\com.twosecure.app\
-├── vault.enc      # Encrypted vault (AES-256-GCM)
-├── index.enc      # Encrypted File Locker index
-└── config.json    # Telegram configuration (unencrypted)
-```
-
----
-
-## 🤝 Contributing
-
-Contributions are welcome!
-
-1. Fork the project
-2. Create your branch (`git checkout -b feature/my-feature`)
-3. Commit your changes (`git commit -m 'Add my feature'`)
-4. Push to the branch (`git push origin feature/my-feature`)
-5. Open a Pull Request
-
----
-
-## 📄 License
-
-Distributed under the **MIT** license. See [LICENSE](LICENSE) for more information.
-
----
-
-<div align="center">
-
-Made with ❤️ and 🦀 Rust by **whoisthatlmao**
-
-*If you find TwoSecure useful, ⭐ the project!*
-
-</div>
-'''
-
-# Convert Markdown to a standalone Markdown file while preserving the README's raw Markdown/HTML.
-pypandoc.convert_text(english, 'md', format='md', outputfile='/mnt/data/README.en.md', extra_args=['--standalone'])
-print("Created /mnt/data/README.en.md")
