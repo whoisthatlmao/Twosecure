@@ -1,7 +1,4 @@
-
-
-english = r'''<div align="center">
-
+<div align="center">
 <img src="src-tauri/icons/128x128.png" alt="TwoSecure Logo" width="120" />
 
 # 🔐 TwoSecure
