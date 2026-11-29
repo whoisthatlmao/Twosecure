@@ -139,3 +139,113 @@
 | **Vanilla CSS** | Custom glassmorphism styles |
 
 ### Encryption Architecture
+```
+Master Password
+      ↓
+ Argon2id (32-byte salt, 3 iterations, 64MB memory)
+      ↓
+ Derived 256-bit Key
+      ↓
+ AES-256-GCM (random 96-bit nonce per operation)
+      ↓
+ Encrypted Vault (stored in %APPDATA%/twosecure/)
+```
+
+---
+
+## 📦 Installation
+
+### Download the Installer
+Go to the [Releases](https://github.com/whoisthatlmao/Twosecure/releases) page and download the Windows installer.
+
+```
+TwoSecure_x.x.x_x64-setup.exe
+```
+
+> [!NOTE]
+> If Windows SmartScreen displays a warning, click **"More info"** then **"Run anyway"**. See the note at the top of this README.
+
+### Build from Source
+
+**Prerequisites:**
+- [Rust](https://www.rust-lang.org/tools/install) 1.80+
+- [Node.js](https://nodejs.org) 18+
+- [Visual Studio C++ Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/)
+
+```bash
+# Clone the repository
+git clone https://github.com/whoisthatlmao/Twosecure.git
+cd Twosecure
+
+# Install dependencies
+npm install
+
+# Run in development mode
+npm run tauri dev
+
+# Build for production
+npm run tauri build
+```
+
+---
+
+## 🔄 Auto-Updates
+
+TwoSecure supports signed automatic updates via [tauri-plugin-updater](https://github.com/tauri-apps/plugins-workspace/tree/v2/plugins/updater).
+
+- Updates are checked from this GitHub repository (`releases/latest.json`)
+- Every update is **cryptographically signed** (minisign)
+- Signature verification happens **before** installation
+
+---
+
+## 🔐 Security
+
+### Threat Model
+TwoSecure protects against:
+- ✅ Physical theft of the device (encrypted vault)
+- ✅ Unauthorized access to your Windows session
+- ✅ Leaks to third-party servers (100% local)
+- ✅ Dictionary attacks (Argon2id)
+
+TwoSecure does **not** protect against:
+- ❌ Malware with access to process memory
+- ❌ Hardware keyloggers
+- ❌ Compromise of your active Windows session
+
+### Data Storage
+```
+Windows: %APPDATA%\com.twosecure.app\
+├── vault.enc      # Encrypted vault (AES-256-GCM)
+├── index.enc      # Encrypted File Locker index
+└── config.json    # Telegram configuration (unencrypted)
+```
+
+---
+
+## 🤝 Contributing
+
+Contributions are welcome!
+
+1. Fork the project
+2. Create your branch (`git checkout -b feature/my-feature`)
+3. Commit your changes (`git commit -m 'Add my feature'`)
+4. Push to the branch (`git push origin feature/my-feature`)
+5. Open a Pull Request
+
+---
+
+## 📄 License
+
+Distributed under the **MIT** License. See [LICENSE](LICENSE) for more information.
+
+---
+
+<div align="center">
+
+Made with ❤️ and 🦀 Rust by **whoisthatlmao**
+
+*If TwoSecure is useful to you, ⭐ the project!*
+
+</div>
+~~~~[cite: 1]
